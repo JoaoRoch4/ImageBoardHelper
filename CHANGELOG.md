@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.0
+
+- The intent link of ⬇ App and ⚡ 1080p (when the app's server is off or
+  doesn't answer) names the post too: the extras `POST_URL`, `POST_SITE`
+  and `POST_ID`. The app asks gallery-dl for its tags, since an intent
+  carries none
+
 ## 2.2.0
 
 - ⬇ App and ⚡ 1080p through the app's server send the post with the file

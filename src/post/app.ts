@@ -37,6 +37,16 @@ export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
     `S.android.intent.extra.TITLE=${encodeURIComponent(title)}`,
     `l.position=${ms}`,
   ]
+  // A download names its post, as the server's post does (the app keeps its
+  // tags with the file; the intent carries no tags, so the app asks
+  // gallery-dl for them).
+  if (mode !== 'play') {
+    extras.push(
+      `S.${APP}.extra.POST_URL=${encodeURIComponent(modal.link.href)}`,
+      `S.${APP}.extra.POST_SITE=${encodeURIComponent(SITE)}`,
+      `S.${APP}.extra.POST_ID=${encodeURIComponent(postId(modal.link))}`,
+    )
+  }
   info(`external player: post ${postId(modal.link)} sent to QtMediaPlayer to ${mode}${mode === 'play' ? ` at ${mmss(ms / 1000)}` : ''}`)
   el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=${APP};${extras.join(';')};end` }).click()
 }

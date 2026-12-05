@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.2.0
+// @version      2.3.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.2.0'
+  const VERSION = '2.3.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -1014,6 +1014,16 @@
       `S.android.intent.extra.TITLE=${encodeURIComponent(title)}`,
       `l.position=${ms}`,
     ]
+    // A download names its post, as the server's post does (the app keeps its
+    // tags with the file; the intent carries no tags, so the app asks
+    // gallery-dl for them).
+    if (mode !== 'play') {
+      extras.push(
+        `S.${APP}.extra.POST_URL=${encodeURIComponent(modal.link.href)}`,
+        `S.${APP}.extra.POST_SITE=${encodeURIComponent(SITE)}`,
+        `S.${APP}.extra.POST_ID=${encodeURIComponent(postId(modal.link))}`,
+      )
+    }
     info(`external player: post ${postId(modal.link)} sent to QtMediaPlayer to ${mode}${mode === 'play' ? ` at ${mmss(ms / 1000)}` : ''}`)
     el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=${APP};${extras.join(';')};end` }).click()
   }
