@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0
+
+- ⬇ App and ⚡ 1080p through the app's server send the post with the file
+  (`post` in `POST /v1/download`, `AppPost` in `types/qtmediaplayer.d.ts`):
+  its page, site and id, and its tags by kind from the post page's sidebar
+  (artist, character, copyright, metadata, general), with the rating and
+  the source. The app keeps the tags with the file and doesn't download a
+  post it already has. A page not read within 300 ms goes without tags,
+  and the app asks gallery-dl for them. The intent link is unchanged
+
 ## 2.1.2
 
 - The hold's slide (`holdRub`) reaches both ends of the video, on a

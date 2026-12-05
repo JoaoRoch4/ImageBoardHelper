@@ -39,6 +39,41 @@ interface AppDownloadRequest {
   title?: string
   /** Converted to 1080p once saved, if past the hardware decoder (⚡ 1080p). */
   reduce: boolean
+  /**
+   * The image board's post the file is (the trigger: the app never guesses
+   * one from the link or the title). The app keeps its tags with the file
+   * and doesn't download a post it already has.
+   */
+  post?: AppPost
+}
+
+/** An image board's post, as the script read it. */
+interface AppPost {
+  /** The post's page, http(s). */
+  url: string
+  /** The site's host, e.g. "rule34.xxx". */
+  site: string
+  /** The post's id on the site. */
+  id: string
+  /**
+   * Its tags by the kind the site gives them (the post page's sidebar), as
+   * the site writes them (blue_sky). Absent when the page wasn't read: the
+   * app then asks gallery-dl for them.
+   */
+  tags?: AppPostTags
+  /** "Explicit", "safe"…, as the page says; only with tags. */
+  rating?: string
+  /** Where the post says the work came from, http(s). */
+  source?: string
+}
+
+/** A post's tags by kind; a kind the site lacks is empty. */
+interface AppPostTags {
+  artist: string[]
+  character: string[]
+  copyright: string[]
+  metadata: string[]
+  general: string[]
 }
 
 /** POST /v1/download's reply: 202, queued. */
