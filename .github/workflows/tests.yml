@@ -91,6 +91,12 @@ jobs:
         run: |
           set -- ~/firefox-debs/*.deb
           # Playwright's own install is the fallback, should a kept .deb no
-          # longer fit the runner.
-          if [ -e "$1" ]; then sudo dpkg -i "$@" || npx playwright install-deps firefox; fi
+          # longer fit the runner. --auto-deconfigure: a kept .deb newer than
+          # the image's (libasound2-data, 2026-12-05) breaks the installed
+          # library until its own .deb comes; and a half install is undone
+          # before the fallback, whose apt-get refuses a broken system.
+          if [ -e "$1" ]; then
+            sudo dpkg -i --auto-deconfigure "$@" ||
+              { sudo apt-get -y --fix-broken install && npx playwright install-deps firefox; }
+          fi
       - run: npm run -s ${{ matrix.test }}

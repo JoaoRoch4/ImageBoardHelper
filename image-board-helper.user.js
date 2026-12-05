@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.1.2
+// @version      2.2.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.1.2'
+  const VERSION = '2.2.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -1084,12 +1084,40 @@
     else if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
   }
 
+  // The post page's facts as the app's contract has them (AppPost): its tags
+  // by kind (a kind the contract doesn't name is general), the rating and the
+  // source from its statistics. Without the page, only where the post is:
+  // the app then asks gallery-dl for the tags.
+  const TAG_KINDS = ['artist', 'character', 'copyright', 'metadata', 'general']
+  function appPost(link, page) {
+    const post = { url: link.href, site: location.host, id: postId(link) }
+    if (!page || !page.tags.length) return post
+    const tags = { artist: [], character: [], copyright: [], metadata: [], general: [] }
+    for (const tag of page.tags) {
+      const kind = (TAG_KINDS).includes(tag.type) ? tag.type : 'general'
+      tags[kind].push(tag.name)
+    }
+    post.tags = tags
+    const rating = page.stats.map(st => st.text.match(/^Rating:\s*(\S+)/i)).find(Boolean)
+    if (rating) post.rating = rating[1]
+    const source = page.stats.find(st => /^Source:/i.test(st.text) && st.href)
+    if (source && source.href) post.source = source.href
+    return post
+  }
+
+  // How long the tap waits for a post page not read yet: the intent link
+  // behind the server must still open within the tap's activation.
+  const PAGE_WAIT_MS = 300
+
   // ⬇ App or ⚡ 1080p by the app's server; false when it can't take it, and
   // the caller sends the intent link instead.
   async function appDownload(fileUrl, reduce, title) {
     if (!CFG.appBridge || !appToken()) return false
     const post = postId(modal.link)
-    const body = { url: fileUrl, referer: `${location.origin}/`, title, reduce }
+    // The modal fetched the page when it opened: usually there already.
+    const page = await Promise.race([postInfo(post), new Promise(resolve => setTimeout(() => resolve(null), PAGE_WAIT_MS))])
+    const body = { url: fileUrl, referer: `${location.origin}/`, title, reduce, post: appPost(modal.link, page) }
+    dbg(`app server: post ${post} sent ${body.post?.tags ? 'with its tags' : 'without tags (the app asks gallery-dl)'}`)
     const r = await appCall('POST', 'v1/download', body)
     if (!r.ok) { info(`app server: ${r.stage} ${r.error}; post ${post} goes by the intent link`); return false }
     const queued = r.json

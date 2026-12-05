@@ -1,4 +1,4 @@
-export const VERSION = '2.1.2'
+export const VERSION = '2.2.0'
 export const SITE = location.hostname.replace(/^www\./, '')
 
 // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
