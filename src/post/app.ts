@@ -9,6 +9,7 @@ import { mmss } from '../modal/player'
 import { loadModalOriginal, postId } from '../modal/media'
 import { postInfo, type PostPage } from './post'
 import { el } from '../panel/panel'
+import { apiKey } from '../thumbs/marks'
 
 // The app buttons hand the user's own QtMediaPlayer app
 // (com.example.qtmediaplayer) the video's link, as an intent link to the
@@ -87,7 +88,7 @@ function setAppToken(value: string) { if (GM_STORE) GM_setValue('appToken', Stri
 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
 // where stage is 'token' (401) or 'app' (not answering, or its own error).
-function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
+function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
   return new Promise(resolve => {
     const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
     if (!GM_XHR) { down(); return }
@@ -132,6 +133,26 @@ export async function refreshAppStatus() {
   row.textContent = status ? `${t('appOk')} · ${status.version}` : t(r.stage === 'token' ? 'appBadToken' : 'appDown')
   if (status) dbg(`app server: ${status.app} ${status.version}, api ${status.api}`)
   else if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
+  if (status) appLogin()
+}
+
+// The board login the app keeps for its own requests to the site
+// (POST /v1/login): rule34's API key and the page's cookies (the HttpOnly
+// ones the script can't read stay out). Once per page, when the app answers:
+// the app's gallery-dl and its tags' API then work without the page.
+let loginSent = false
+export async function appLogin() {
+  if (loginSent || !CFG.appBridge || !appToken() || SITE !== 'rule34.xxx') return
+  const body: AppLoginRequest = { site: SITE }
+  const key = apiKey()
+  if (key) body.apiKey = key
+  if (document.cookie) body.cookie = document.cookie
+  if (!body.apiKey && !body.cookie) return
+  loginSent = true
+  const r = await appCall('POST', 'v1/login', body)
+  if (!r.ok) { loginSent = false; info(`app server: login ${r.stage} ${r.error}`); return }
+  const saved = r.json as AppLoginSaved
+  info(`app server: the app kept ${[saved.apiKey && 'the API key', saved.cookie && 'the cookie'].filter(Boolean).join(' and ') || 'nothing new'} of ${SITE}`)
 }
 
 // The post page's facts as the app's contract has them (AppPost): its tags
@@ -163,6 +184,7 @@ const PAGE_WAIT_MS = 300
 // the caller sends the intent link instead.
 async function appDownload(fileUrl: string, reduce: boolean, title: string) {
   if (!CFG.appBridge || !appToken()) return false
+  await appLogin()
   const post = postId(modal.link)
   // The modal fetched the page when it opened: usually there already.
   const page = await Promise.race([postInfo(post), new Promise<null>(resolve => setTimeout(() => resolve(null), PAGE_WAIT_MS))])

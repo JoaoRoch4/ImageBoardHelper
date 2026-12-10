@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.4.0
+// @version      2.5.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.4.0'
+  const VERSION = '2.5.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -1109,6 +1109,26 @@
     row.textContent = status ? `${t('appOk')} · ${status.version}` : t(r.stage === 'token' ? 'appBadToken' : 'appDown')
     if (status) dbg(`app server: ${status.app} ${status.version}, api ${status.api}`)
     else if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
+    if (status) appLogin()
+  }
+
+  // The board login the app keeps for its own requests to the site
+  // (POST /v1/login): rule34's API key and the page's cookies (the HttpOnly
+  // ones the script can't read stay out). Once per page, when the app answers:
+  // the app's gallery-dl and its tags' API then work without the page.
+  let loginSent = false
+  async function appLogin() {
+    if (loginSent || !CFG.appBridge || !appToken() || SITE !== 'rule34.xxx') return
+    const body = { site: SITE }
+    const key = apiKey()
+    if (key) body.apiKey = key
+    if (document.cookie) body.cookie = document.cookie
+    if (!body.apiKey && !body.cookie) return
+    loginSent = true
+    const r = await appCall('POST', 'v1/login', body)
+    if (!r.ok) { loginSent = false; info(`app server: login ${r.stage} ${r.error}`); return }
+    const saved = r.json
+    info(`app server: the app kept ${[saved.apiKey && 'the API key', saved.cookie && 'the cookie'].filter(Boolean).join(' and ') || 'nothing new'} of ${SITE}`)
   }
 
   // The post page's facts as the app's contract has them (AppPost): its tags
@@ -1140,6 +1160,7 @@
   // the caller sends the intent link instead.
   async function appDownload(fileUrl, reduce, title) {
     if (!CFG.appBridge || !appToken()) return false
+    await appLogin()
     const post = postId(modal.link)
     // The modal fetched the page when it opened: usually there already.
     const page = await Promise.race([postInfo(post), new Promise(resolve => setTimeout(() => resolve(null), PAGE_WAIT_MS))])

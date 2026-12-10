@@ -99,3 +99,24 @@ interface AppDownloadState {
   /** For a download with reduce: the conversion, once one exists ('fits' when the video needs none). */
   reduce?: { status: AppJobStatus | 'waiting' | 'fits', progress: number }
 }
+
+/**
+ * POST /v1/login's body: what the script knows of the user on a board, for
+ * the app's own requests to it (gallery-dl, the tags' API). Sent again when
+ * it changes; a field left out keeps what the app has.
+ */
+interface AppLoginRequest {
+  /** The board's host: 'rule34.xxx'. */
+  site: string
+  /** The board's API key as its options page shows it: '&api_key=…&user_id=…'. */
+  apiKey?: string
+  /** The page's cookies as the script reads them (document.cookie: the HttpOnly ones aren't there). */
+  cookie?: string
+}
+
+/** POST /v1/login's reply: 200, what the app kept (false for a field left out or not in the board's format). */
+interface AppLoginSaved {
+  ok: true
+  apiKey: boolean
+  cookie: boolean
+}

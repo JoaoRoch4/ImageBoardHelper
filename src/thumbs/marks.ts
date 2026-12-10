@@ -226,7 +226,7 @@ function paintRes(link: HTMLElement) {
 
 // The user's key, as rule34 shows it ("&api_key=…&user_id=…"), kept in GM
 // storage only: the site's own storage is read by the site's scripts.
-const apiKey = () => (GM_STORE ? String(GM_getValue('r34ApiKey', '') || '') : '')
+export const apiKey = () => (GM_STORE ? String(GM_getValue('r34ApiKey', '') || '') : '')
 /**
  * The key from what was pasted, or '' to clear it; null when it isn't one.
  */

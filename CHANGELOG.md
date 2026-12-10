@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.5.0
+
+- The app gets rule34's API key and the page's cookies from the script
+  (`POST /v1/login`, new in the contract): once per page, when the app's
+  server answers, and before a download through it. The app's gallery-dl
+  and its tags' API (each tag with its type, without the post's page that
+  Cloudflare challenges) then work. The HttpOnly cookies stay out: the
+  script can't read them
+
 ## 2.4.0
 
 - ⬇ App shows for pictures and GIFs too, once they load: the app downloads
