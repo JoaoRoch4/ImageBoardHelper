@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.3.0
+// @version      2.4.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.3.0'
+  const VERSION = '2.4.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -999,15 +999,32 @@
   // Referer, which rule34's fast host (api-cdn) wants, so the app gets the
   // origin host: slower, open to anyone. The title and position ride along.
   const APP = 'com.example.qtmediaplayer'
+  // The intent's type: the app takes the pictures it shows by their own
+  // (its manifest lists them); anything else goes as a video.
+  const INTENT_TYPES = { gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif' }
+  function intentType(url) {
+    const ext = (url.pathname.split('.').pop() || '').toLowerCase()
+    return INTENT_TYPES[ext] || 'video/*'
+  }
+
   async function sendToApp(mode) {
-    const playing = modal.fileUrl || modal.video.currentSrc
+    const picture = !modal.image.hidden
+    // A picture on its sample: the app should keep the original, so fetch it
+    // first (the viewer swaps it in) and send it on the next tap. When there
+    // is none to fetch, the sample goes.
+    if (picture && modal.isSample) {
+      const pending = modal.origPending
+      loadModalOriginal()
+      if (pending || modal.origPending) { flash(t('origLoading')); return }
+    }
+    const playing = modal.fileUrl || (picture ? '' : modal.video.currentSrc)
     if (!playing) { flash(t('dlWait')); return }
     const title = `${SITE.split('.')[0]} ${postId(modal.link)}`
     // The app's server first (appBridge), within the tap's activation (the
     // timeout is short), so the intent link below still opens if it fails.
     if (mode !== 'play' && await appDownload(playing, mode === 'reduce', title)) return
     const u = new URL(portableUrl(playing))
-    const ms = Math.round((modal.video.currentTime || 0) * 1000)
+    const ms = picture ? 0 : Math.round((modal.video.currentTime || 0) * 1000)
     if (mode === 'play') modal.video.pause()
     const extras = [
       `S.${APP}.extra.MODE=${mode}`,
@@ -1025,7 +1042,7 @@
       )
     }
     info(`external player: post ${postId(modal.link)} sent to QtMediaPlayer to ${mode}${mode === 'play' ? ` at ${mmss(ms / 1000)}` : ''}`)
-    el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=${APP};${extras.join(';')};end` }).click()
+    el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=${intentType(u)};package=${APP};${extras.join(';')};end` }).click()
   }
 
   // ── The app's server (appBridge) ──
@@ -3798,6 +3815,9 @@
       if (modal.seq !== seq) return   // the user moved on
       modal.fileUrl = probe.src
       modal.isSample = isSampleUrl(probe.src)   // the original comes on zoom (modalOriginal)
+      // A picture or a GIF downloads through the app too (⬇ App, with its post
+      // and tags); it doesn't play there, so ▶ and ⚡ stay hidden.
+      if (CFG.playerButton) modal.appDlBtn.hidden = false
       if (modal.isSample) { modal.sampleUrl = probe.src; setQuality('sample') }
       if (!modal.sheet.hidden && modal.sheetTab === 'info') setTimeout(() => renderInfo(modal.link, seq), 50)   // once swapped in
       const decoded = typeof probe.decode === 'function' ? probe.decode().catch(() => {}) : Promise.resolve()
@@ -6210,7 +6230,7 @@
     const playerBtn = el('button', { class: 'pill', text: '▶ Media Player' })
     playerBtn.hidden = true   // videos only (showVideo)
     const appDlBtn = el('button', { class: 'pill', text: t('appDlBtn') })
-    appDlBtn.hidden = true    // with playerBtn
+    appDlBtn.hidden = true    // a video's (with playerBtn), a picture's or a GIF's, once loaded
     const appReduceBtn = el('button', { class: 'pill', text: t('appReduceBtn') })
     appReduceBtn.hidden = true   // videos past the hardware decoder only
     const tabTags = el('button', { class: 'tab on', text: t('tabTags') })

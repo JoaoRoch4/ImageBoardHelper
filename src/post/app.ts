@@ -6,7 +6,7 @@ import { flash, modal } from '../modal/modal'
 import { GM_STORE } from '../storage/storage'
 import { GM_XHR, portableUrl } from './download'
 import { mmss } from '../modal/player'
-import { postId } from '../modal/media'
+import { loadModalOriginal, postId } from '../modal/media'
 import { postInfo, type PostPage } from './post'
 import { el } from '../panel/panel'
 
@@ -22,15 +22,32 @@ import { el } from '../panel/panel'
 // Referer, which rule34's fast host (api-cdn) wants, so the app gets the
 // origin host: slower, open to anyone. The title and position ride along.
 const APP = 'com.example.qtmediaplayer'
+// The intent's type: the app takes the pictures it shows by their own
+// (its manifest lists them); anything else goes as a video.
+const INTENT_TYPES: Record<string, string> = { gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif' }
+function intentType(url: URL) {
+  const ext = (url.pathname.split('.').pop() || '').toLowerCase()
+  return INTENT_TYPES[ext] || 'video/*'
+}
+
 export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
-  const playing = modal.fileUrl || modal.video.currentSrc
+  const picture = !modal.image.hidden
+  // A picture on its sample: the app should keep the original, so fetch it
+  // first (the viewer swaps it in) and send it on the next tap. When there
+  // is none to fetch, the sample goes.
+  if (picture && modal.isSample) {
+    const pending = modal.origPending
+    loadModalOriginal()
+    if (pending || modal.origPending) { flash(t('origLoading')); return }
+  }
+  const playing = modal.fileUrl || (picture ? '' : modal.video.currentSrc)
   if (!playing) { flash(t('dlWait')); return }
   const title = `${SITE.split('.')[0]} ${postId(modal.link)}`
   // The app's server first (appBridge), within the tap's activation (the
   // timeout is short), so the intent link below still opens if it fails.
   if (mode !== 'play' && await appDownload(playing, mode === 'reduce', title)) return
   const u = new URL(portableUrl(playing))
-  const ms = Math.round((modal.video.currentTime || 0) * 1000)
+  const ms = picture ? 0 : Math.round((modal.video.currentTime || 0) * 1000)
   if (mode === 'play') modal.video.pause()
   const extras = [
     `S.${APP}.extra.MODE=${mode}`,
@@ -48,7 +65,7 @@ export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
     )
   }
   info(`external player: post ${postId(modal.link)} sent to QtMediaPlayer to ${mode}${mode === 'play' ? ` at ${mmss(ms / 1000)}` : ''}`)
-  el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=video/*;package=${APP};${extras.join(';')};end` }).click()
+  el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=${intentType(u)};package=${APP};${extras.join(';')};end` }).click()
 }
 
 // ── The app's server (appBridge) ──

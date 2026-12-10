@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0
+
+- ⬇ App shows for pictures and GIFs too, once they load: the app downloads
+  them with their post and tags, as it does videos. A picture on its sample
+  fetches the original first (the next tap sends it), so the app keeps the
+  full file. The intent link names the picture's own type (`image/jpeg`,
+  `image/gif`…) instead of `video/*`
+
 ## 2.3.0
 
 - The intent link of ⬇ App and ⚡ 1080p (when the app's server is off or

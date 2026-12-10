@@ -354,7 +354,7 @@ export function buildModal() {
   const playerBtn = el('button', { class: 'pill', text: '▶ Media Player' })
   playerBtn.hidden = true   // videos only (showVideo)
   const appDlBtn = el('button', { class: 'pill', text: t('appDlBtn') })
-  appDlBtn.hidden = true    // with playerBtn
+  appDlBtn.hidden = true    // a video's (with playerBtn), a picture's or a GIF's, once loaded
   const appReduceBtn = el('button', { class: 'pill', text: t('appReduceBtn') })
   appReduceBtn.hidden = true   // videos past the hardware decoder only
   const tabTags = el('button', { class: 'tab on', text: t('tabTags') })

@@ -143,6 +143,9 @@ export function showImage(placeholder: string, candidates: string[] | string[][]
     if (modal.seq !== seq) return   // the user moved on
     modal.fileUrl = probe.src
     modal.isSample = isSampleUrl(probe.src)   // the original comes on zoom (modalOriginal)
+    // A picture or a GIF downloads through the app too (⬇ App, with its post
+    // and tags); it doesn't play there, so ▶ and ⚡ stay hidden.
+    if (CFG.playerButton) modal.appDlBtn.hidden = false
     if (modal.isSample) { modal.sampleUrl = probe.src; setQuality('sample') }
     if (!modal.sheet.hidden && modal.sheetTab === 'info') setTimeout(() => renderInfo(modal.link, seq), 50)   // once swapped in
     const decoded = typeof probe.decode === 'function' ? probe.decode().catch(() => {}) : Promise.resolve()
