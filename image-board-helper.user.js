@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.5.0
+// @version      2.6.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.5.0'
+  const VERSION = '2.6.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -164,6 +164,7 @@
     appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (127.0.0.1:8745, its token) when it answers: the site's fast host, progress here
     playerButton:   true,   // ▶ Media Player, ⬇ App and ⚡ 1080p in a video post's ☰ menu: the video played, downloaded or converted by the user's QtMediaPlayer app
     copyLinkButton: true,   // 🔗 in the post's ☰ menu: copies the link to the post's own file (raw, not the sample)
+    thumbDownload:  true,   // ⬇ in each thumbnail's bottom right: downloads the post's file without opening it (to the app when its server answers, otherwise Firefox); the panel's "Download this page" does every post on the page
     modalOriginal:  'zoom', // images in the modal: 'zoom' shows the sample and fetches the original on zoom; 'always'
     theme:          PROFILE.theme, // the site's pages, the panel and the post viewer: 'normal', 'gelbooru', 'oled', 'gray', 'qtmp' (the QtMediaPlayer app's) or 'site' (the site's own pages); the default is the site's: gelbooru on gelbooru.com
     blockAds:       true,   // only the site's own scripts and frames load: no ad networks, no popunders (needs reload)
@@ -275,6 +276,13 @@
       tLaterBtn: 'Watch later button', navLater: 'Watch later', laterTitle: 'Watch later',
       dlBtn: '🦊⬇ Download raw', dlWait: 'The file is still loading', dlStart: 'Downloading…', dlBusy: 'Already downloading this post', dlDone: 'Downloaded: confirm in Firefox to save',
       dlFail: 'Download failed', dlOpened: 'Opened in a new tab: hold it to save',
+      downloads: 'downloads', tThumbDl: '⬇ on each thumbnail: downloads the post', thumbDl: 'Download this post', dlNoFile: 'Could not find the post’s file',
+      bPageDl: '⬇ Download this page', pageStop: (n, all) => `⏹ Stop · ${n}/${all}`,
+      pageDlNote: 'To the app when its server answers; otherwise .zip files of up to 150 MB, one save prompt each. Keep Firefox in front until it ends.',
+      pageNone: 'Nothing left to download on this page', pageStopped: 'Page download stopped',
+      pageStart: (n) => `Downloading ${n} posts…`, pagePart: (i) => `Part ${i} ready: confirm in Firefox to save`,
+      pageDone: (ok, bad) => `Page downloaded: ${ok} posts${bad ? `, ${bad} failed` : ''}`,
+      pageApp: (ok, bad) => `${ok} posts in the app’s queue${bad ? `, ${bad} failed` : ''}`,
       laterAdd: '🕒 Watch later', laterIn: '✓ In Watch later', laterAdded: 'Saved for later', laterRemoved: 'Removed from the list',
       laterEmpty: 'Nothing saved yet. Use 🕒 in a post’s ☰ menu.', laterOnDevice: 'kept by Violentmonkey, on this device',
       laterOnSite: 'kept in this site’s data (IndexedDB)',
@@ -360,6 +368,13 @@
       tLaterBtn: 'Botão Ver depois', navLater: 'Ver depois', laterTitle: 'Ver depois',
       dlBtn: '🦊⬇ Baixar raw', dlWait: 'O arquivo ainda está carregando', dlStart: 'Baixando…', dlBusy: 'Este post já está baixando', dlDone: 'Baixado: confirme no Firefox para salvar',
       dlFail: 'Falha no download', dlOpened: 'Aberto em outra aba: segure para salvar',
+      downloads: 'downloads', tThumbDl: '⬇ em cada miniatura: baixa o post', thumbDl: 'Baixar este post', dlNoFile: 'Não achei o arquivo do post',
+      bPageDl: '⬇ Baixar esta página', pageStop: (n, all) => `⏹ Parar · ${n}/${all}`,
+      pageDlNote: 'Vai para o app quando o servidor dele responde; senão em arquivos .zip de até 150 MB, uma confirmação para cada. Deixe o Firefox na frente até acabar.',
+      pageNone: 'Nada para baixar nesta página', pageStopped: 'Download da página parado',
+      pageStart: (n) => `Baixando ${n} posts…`, pagePart: (i) => `Parte ${i} pronta: confirme no Firefox para salvar`,
+      pageDone: (ok, bad) => `Página baixada: ${ok} posts${bad ? `, ${bad} com falha` : ''}`,
+      pageApp: (ok, bad) => `${ok} posts na fila do app${bad ? `, ${bad} com falha` : ''}`,
       laterAdd: '🕒 Ver depois', laterIn: '✓ Na lista', laterAdded: 'Salvo para ver depois', laterRemoved: 'Tirado da lista',
       laterEmpty: 'Nada salvo ainda. Use o 🕒 no menu ☰ de um post.', laterOnDevice: 'guardado pelo Violentmonkey, neste aparelho',
       laterOnSite: 'guardado nos dados deste site (IndexedDB)',
@@ -1060,6 +1075,8 @@
   const APP_POLL_MS = 2000
   const APP_POLL_MISSES = 30   // a minute without an answer ends the following
   const appToken = () => (GM_STORE ? String(GM_getValue('appToken', '') || '') : '')
+  // The user wants downloads to go through the app's server: on, with a token.
+  const appWanted = () => !!CFG.appBridge && !!appToken()
   function setAppToken(value) { if (GM_STORE) GM_setValue('appToken', String(value).trim()) }
 
   // One request to the app: { ok, status, json } or { ok: false, stage, error },
@@ -1159,20 +1176,49 @@
   // ⬇ App or ⚡ 1080p by the app's server; false when it can't take it, and
   // the caller sends the intent link instead.
   async function appDownload(fileUrl, reduce, title) {
-    if (!CFG.appBridge || !appToken()) return false
+    if (!appWanted()) return false
     await appLogin()
     const post = postId(modal.link)
     // The modal fetched the page when it opened: usually there already.
     const page = await Promise.race([postInfo(post), new Promise(resolve => setTimeout(() => resolve(null), PAGE_WAIT_MS))])
-    const body = { url: fileUrl, referer: `${location.origin}/`, title, reduce, post: appPost(modal.link, page) }
+    const id = await queueInApp(modal.link, fileUrl, reduce, title, page)
+    if (id === null) { info(`app server: post ${post} goes by the intent link`); return false }
+    flash(t(reduce ? 'appReduceQueued' : 'appQueued'))
+    followAppDownload(id, post)
+    return true
+  }
+
+  // One post into the app's download queue (POST /v1/download): its id
+  // there, or null when the app didn't take it.
+  async function queueInApp(link, fileUrl, reduce, title, page) {
+    const post = postId(link)
+    const body = { url: fileUrl, referer: `${location.origin}/`, title, reduce, post: appPost(link, page) }
     dbg(`app server: post ${post} sent ${body.post?.tags ? 'with its tags' : 'without tags (the app asks gallery-dl)'}`)
     const r = await appCall('POST', 'v1/download', body)
-    if (!r.ok) { info(`app server: ${r.stage} ${r.error}; post ${post} goes by the intent link`); return false }
+    if (!r.ok) { info(`app server: ${r.stage} ${r.error}; post ${post} not queued`); return null }
     const queued = r.json
     info(`app server: post ${post} queued as download ${queued.id}${reduce ? ', to convert' : ''}`)
-    flash(t(reduce ? 'appReduceQueued' : 'appQueued'))
-    followAppDownload(queued.id, post)
-    return true
+    return queued.id
+  }
+
+  // Whether the app's server answers now (a page download asks once, before
+  // sending every post to it).
+  async function appUp() {
+    if (!appWanted()) return false
+    const r = await appCall('GET', 'v1/status')
+    if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
+    return r.ok
+  }
+
+  /**
+   * A card's post into the app's queue (a thumbnail's ⬇, the page download),
+   * with its page read whole first: no tap is waiting, so the tags always go.
+   * Its id there, or null when the app didn't take it.
+   * @param fileUrl   the post's file, as the card's ⬇ found it
+   */
+  async function appTake(link, fileUrl, page) {
+    await appLogin()
+    return queueInApp(link, fileUrl, false, `${SITE.split('.')[0]} ${postId(link)}`, page)
   }
 
   // Asks the app how a download goes until it (and its conversion) ends,
@@ -1181,7 +1227,8 @@
   function followAppDownload(id, post) {
     let misses = 0
     let said = ''
-    const say = (key, line) => { if (said === key) return; said = key; flash(t(key)); info(`app server: post ${post} ${line}`) }
+    // notice: a card's download goes on with the viewer closed.
+    const say = (key, line) => { if (said === key) return; said = key; notice(t(key)); info(`app server: post ${post} ${line}`) }
     const tick = async () => {
       const r = await appCall('GET', `v1/download/${id}`)
       if (!r.ok) {
@@ -1202,6 +1249,439 @@
       setTimeout(tick, APP_POLL_MS)
     }
     setTimeout(tick, APP_POLL_MS)
+  }
+
+  // src/post/zip.ts
+  // A .zip archive of whole files, written by hand: the page download saves a
+  // listing's posts as one file instead of one Firefox prompt per post.
+  // Imports nothing, so tools/zip.test.mts loads it in Node as it is.
+  //
+  // The files go in "stored" (method 0, no compression): pictures and videos
+  // are compressed already, and deflating them again would cost the phone
+  // time for almost no bytes. A stored archive is the file's bytes with a
+  // small header in front, plus a directory at the end that lists every
+  // header's offset. The format: APPNOTE.TXT, sections 4.3.7 (local header),
+  // 4.3.12 (central directory) and 4.3.16 (end record). No ZIP64: a part
+  // stays far below 4 GiB and 65,535 files.
+
+  // CRC-32 (the polynomial 0xEDB88320, reflected), one byte at a time from a
+  // 256-entry table: each entry is what 8 bit steps would do to that byte.
+  const CRC_TABLE = (() => {
+    const table = new Uint32Array(256)
+    for (let n = 0; n < 256; n++) {
+      let c = n
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1
+      table[n] = c >>> 0
+    }
+    return table
+  })()
+
+  /**
+   * The CRC-32 of `bytes`, going on from `crc` (the result of the bytes
+   * before them), so a big file can be read in pieces. Starts at 0.
+   */
+  function crc32(bytes, crc = 0) {
+    let c = ~crc >>> 0   // the running value is kept inverted
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8)
+    return ~c >>> 0
+  }
+
+  /** One file in the archive, as both of its headers describe it. */
+
+  /** A Date in MS-DOS form: 2-second steps, years from 1980. */
+  function dosStamp(d) {
+    const year = Math.min(Math.max(d.getFullYear(), 1980), 2107)
+    return {
+      time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+      date: ((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+    }
+  }
+
+  const UTF8_NAMES = 0x0800   // general purpose flag bit 11: the names are UTF-8
+  const ZIP_VERSION = 20          // 2.0: what a reader needs for stored files and folders
+
+  /** The 30-byte local header and the name, which go right before the file's bytes. */
+  function zipLocalHeader(e) {
+    const out = new Uint8Array(30 + e.name.length)
+    const v = new DataView(out.buffer)
+    v.setUint32(0, 0x04034B50, true)   // "PK\3\4"
+    v.setUint16(4, ZIP_VERSION, true)
+    v.setUint16(6, UTF8_NAMES, true)
+    v.setUint16(8, 0, true)             // stored
+    v.setUint16(10, e.time, true)
+    v.setUint16(12, e.date, true)
+    v.setUint32(14, e.crc, true)
+    v.setUint32(18, e.size, true)       // compressed size
+    v.setUint32(22, e.size, true)       // uncompressed size
+    v.setUint16(26, e.name.length, true)
+    v.setUint16(28, 0, true)            // no extra field
+    out.set(e.name, 30)
+    return out
+  }
+
+  /**
+   * The central directory (one 46-byte record and the name per entry) and the
+   * end record: the archive's last bytes. `at` is where the directory starts,
+   * the archive's length so far.
+   */
+  function zipDirectory(entries, at) {
+    const dirSize = entries.reduce((sum, e) => sum + 46 + e.name.length, 0)
+    const out = new Uint8Array(dirSize + 22)
+    const v = new DataView(out.buffer)
+    let p = 0
+    for (const e of entries) {
+      v.setUint32(p, 0x02014B50, true)   // "PK\1\2"
+      v.setUint16(p + 4, ZIP_VERSION, true)   // made by: 2.0, MS-DOS attributes
+      v.setUint16(p + 6, ZIP_VERSION, true)   // needed to extract
+      v.setUint16(p + 8, UTF8_NAMES, true)
+      v.setUint16(p + 10, 0, true)        // stored
+      v.setUint16(p + 12, e.time, true)
+      v.setUint16(p + 14, e.date, true)
+      v.setUint32(p + 16, e.crc, true)
+      v.setUint32(p + 20, e.size, true)
+      v.setUint32(p + 24, e.size, true)
+      v.setUint16(p + 28, e.name.length, true)
+      // 30: extra field, 32: comment, 34: disk, 36: internal and 38: external
+      // attributes, all 0 (the buffer starts zeroed).
+      v.setUint32(p + 42, e.offset, true)
+      out.set(e.name, p + 46)
+      p += 46 + e.name.length
+    }
+    v.setUint32(p, 0x06054B50, true)      // "PK\5\6"
+    // 4 and 6: this disk and the directory's, both 0.
+    v.setUint16(p + 8, entries.length, true)
+    v.setUint16(p + 10, entries.length, true)
+    v.setUint32(p + 12, dirSize, true)
+    v.setUint32(p + 16, at, true)
+    // 20: no comment.
+    return out
+  }
+
+  // src/page/bulk.ts
+  // ── Mass favorite ──
+  // ♥ next to 🕒 turns a mode on where a tap on a thumbnail favorites and
+  // upvotes the post on the spot (like the site's own heart does) instead of
+  // opening it, and marks the thumbnail. Tap ♥ again to leave.
+  const HEART_ICON = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z'
+  let bulkMode = false
+
+  const wantsBulkButton = () => !!CFG.bulkFavButton && SITE === 'rule34.xxx' && !!userId() && !!document.querySelector(SITE_LINK)
+
+  function setBulkMode(on) {
+    bulkMode = on
+    const heart = control('.bulkfab')
+    if (heart) heart.classList.toggle('on', on)
+    pageToast(t(on ? 'bulkOn' : 'bulkOff'))
+    info(`mass favorite ${on ? 'on' : 'off'}`)
+  }
+
+  let pageToastTimer = 0
+  function pageToast(text) {
+    if (!shadow) return
+    let toast = control('.pagetoast')
+    if (!toast) { toast = el('div', { class: 'pagetoast' }); shadow.appendChild(toast) }
+    toast.textContent = text
+    toast.style.opacity = '1'
+    clearTimeout(pageToastTimer)
+    pageToastTimer = setTimeout(() => { toast.style.opacity = '0' }, 2200)
+  }
+
+  // A mark on the thumbnail: ♥ done, … working, ✕ failed.
+  /**
+   * @param tone    its background
+   */
+  function bulkBadge(link, text, tone, cls = 'ibh-bulkbadge') {
+    let badge = link.querySelector(`.${cls}`)   // made below
+    if (!badge) {
+      badge = document.createElement('span')
+      badge.className = cls
+      badge.dataset.ibhUi = '1'   // the site theme leaves it alone
+      if (getComputedStyle(link).position === 'static') link.style.position = 'relative'
+      link.appendChild(badge)
+    }
+    badge.textContent = text
+    badge.style.background = tone
+    return badge
+  }
+
+  /** @param via  for the log */
+  async function bulkFavorite(link, via = 'mass favorite') {
+    const id = postId(link)
+    if (link.dataset.ibhBulk) return   // done or in progress
+    link.dataset.ibhBulk = '1'
+    bulkBadge(link, '…', 'rgba(15, 20, 23, .85)')
+    try {
+      const { code } = await favoritePost(id, false)
+      if (code === '2') { bulkBadge(link, '✕', '#b42318'); pageToast(t('favLogin')); delete link.dataset.ibhBulk; return }
+      if (code !== '3' && code !== '1') throw new Error(`answer ${code.slice(0, 20)}`)
+      await upvotePost(id)
+      // The corner ❤️ (afterFavorite painted it) says it; without it, the ♥ badge.
+      if (wantsLiked()) link.querySelector('.ibh-bulkbadge')?.remove()
+      else bulkBadge(link, '♥', '#e5534b')
+      info(`${via}: post ${id} ${code === '3' ? 'favorited' : 'was a favorite'}, upvoted`)
+    } catch (e) {
+      delete link.dataset.ibhBulk
+      bulkBadge(link, '✕', '#b42318')
+      warn(`${via}: post ${id} failed — ${describeError(e)}`)
+    }
+  }
+
+  // Registered before the modal's click handler, so a tap favorites instead.
+  function onBulkClick(ev) {
+    if (!bulkMode || ev.button !== 0) return
+    // SITE_LINK ends in a: the link.
+    const link = asElement(ev.target)?.closest(SITE_LINK)
+    if (!link) return
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    bulkFavorite(link)
+  }
+
+  // src/post/page-download.ts
+  // ── Downloads from the listing: a card's ⬇ and the whole page ──
+  // thumbDownload puts a ⬇ in each thumbnail's bottom right corner: a tap
+  // downloads that post's own file (the original, the GIF, the video)
+  // without opening it. The panel's "Download this page" does the same for
+  // every post on the page (the autopager's too), two at a time.
+  // Where they go: with the app's server on (appBridge) and answering, into
+  // the app's download queue, with each post's page and tags, as ⬇ App does;
+  // otherwise Firefox saves them. One post is one file and one save prompt;
+  // a page is .zip files of up to PAGE_ZIP_MAX each (a prompt per part, not
+  // per post: Firefox for Android asks to confirm every download).
+
+  const PAGE_PARALLEL = 2                    // posts fetched at once
+  const PAGE_ZIP_MAX = 150 * 1024 * 1024     // a part is saved before it passes this (all of it sits in memory until then)
+  const ZIP_LIFE_MS = 5 * 60 * 1000          // a part's blob: link lives this long, for its save prompt
+  const CRC_SLICE = 4 * 1024 * 1024          // a file's CRC is read in slices this big, not all at once
+
+  // The card's own state, on the link: busy, done, failed (none: idle).
+
+  // ⬇ in the card's bottom right (a video's duration steps aside,
+  // CARD_MARKS_CSS), made once; gone with thumbDownload off.
+  function paintDlButton(link) {
+    const had = link.querySelector('.ibh-dl')
+    if (!CFG.thumbDownload || postId(link) === '?') { had?.remove(); return }
+    if (had) return
+    if (getComputedStyle(link).position === 'static') link.style.position = 'relative'
+    link.appendChild(el('span', { class: 'ibh-dl', 'data-ibh-ui': '', role: 'button', title: t('thumbDl'), text: '⬇' }))
+    setCard(link, (link.dataset.ibhDl || null))
+  }
+
+  /**
+   * The card's state and what its ⬇ shows: ⬇ idle, … or the percent while
+   * busy, ✓ done (a tap downloads it again), ✕ failed (a tap tries again).
+   * @param shown   overrides the busy mark, e.g. "42%"
+   */
+  function setCard(link, state, shown) {
+    if (state) link.dataset.ibhDl = state
+    else delete link.dataset.ibhDl
+    const btn = link.querySelector('.ibh-dl')
+    if (btn) btn.textContent = shown || (state === 'busy' ? '…' : state === 'done' ? '✓' : state === 'failed' ? '✕' : '⬇')
+  }
+
+  // Every card of the post: the autopager can bring one twice (a listing by
+  // date shifts while it is read), and both say the same.
+  function setPost(post, state, shown) {
+    for (const link of siteLinks()) if (postId(link) === post) setCard(link, state, shown)
+  }
+
+  // What the page already found for the card's file: the video or GIF that
+  // played (its cover, the viewer), the original a hold or the viewer loaded.
+  function cachedFile(link) {
+    const pic = cardPicture(link)
+    const hash = pic ? (thumbParts(pic.src) || {}).hash : undefined
+    if (!hash) return null
+    for (const known of [cacheGet('video', hash), cacheGet('gif', hash), knownOriginal(hash)]) {
+      if (typeof known === 'string') return known
+    }
+    return null
+  }
+
+  /**
+   * The card's file and, when it was read, its post page. For Firefox the
+   * cache is enough; for the app the page is always read: its tags go along.
+   */
+  async function cardFile(link, toApp) {
+    const cached = cachedFile(link)
+    if (cached && !toApp) return { url: cached, page: null }
+    // The sidebar's "Original image" link: the exact file.
+    const page = await postInfo(postId(link))
+    return { url: (page && page.original) || cached, page }
+  }
+
+  // A tap on a card's ⬇, ahead of every other click handler on the cards.
+  function onCardDlClick(ev) {
+    const btn = asElement(ev.target)?.closest('.ibh-dl')
+    if (!btn) return
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    const link = btn.closest(SITE_LINK)   // SITE_LINK ends in a
+    if (link) cardDownload(link)
+  }
+
+  async function cardDownload(link) {
+    const post = postId(link)
+    if (link.dataset.ibhDl === 'busy') { notice(t('dlBusy')); return }
+    setPost(post, 'busy')
+    // The app first, when it is wanted and answers; Firefox otherwise.
+    if (appWanted()) {
+      const { url, page } = await cardFile(link, true)
+      const id = url ? await appTake(link, url, page) : null
+      if (id !== null) {
+        setPost(post, 'done')
+        notice(t('appQueued'))
+        followAppDownload(id, post)
+        return
+      }
+      info(`card download: post ${post} goes to Firefox (the app didn't take it)`)
+    }
+    const { url } = await cardFile(link, false)
+    if (!url || !GM_XHR || !siteFile(url)) {
+      setPost(post, 'failed')
+      notice(t(url ? 'dlFail' : 'dlNoFile'))
+      warn(`card download: post ${post} — ${!url ? 'no file found' : GM_XHR ? `not on the site’s hosts: ${url}` : 'no GM_xmlhttpRequest'}`)
+      return
+    }
+    const started = downloadFile(post, url, ok => setPost(post, ok ? 'done' : 'failed'), pct => setPost(post, 'busy', `${pct}%`))
+    if (!started) { setPost(post, null); notice(t('dlBusy')) }   // the viewer's 🦊⬇ has it
+  }
+
+  // ── The whole page ──
+  // One run at a time; the panel's button stops it (what is in the zip so
+  // far is still saved).
+  let pageRun = null
+  let pageButton = null
+
+  // The panel's button: starts the run, or stops the one going.
+  function pageDownloadButton() {
+    pageButton = el('button')
+    pageButton.addEventListener('click', () => { if (pageRun) stopPage(); else downloadPage() })
+    showPageRun()
+    return pageButton
+  }
+
+  function showPageRun() {
+    if (!pageButton) return
+    const run = pageRun
+    pageButton.textContent = run ? t('pageStop')(run.done + run.failed, run.total) : t('bPageDl')
+  }
+
+  function stopPage() {
+    if (!pageRun) return
+    pageRun.stop = true
+    for (const abort of pageRun.aborts) abort()
+    info('page download: stopped')
+    notice(t('pageStopped'))
+  }
+
+  // The zip's name: the site, what the page lists (its tags, or the page
+  // kind), and when. Only letters, digits, . _ and -: Firefox for Android
+  // drops a download whose name has [ ] : ? and the like.
+  function zipName(part) {
+    const q = new URLSearchParams(location.search)
+    const what = q.get('tags') || (q.get('page') === 'favorites' ? `favorites_${q.get('id') || ''}` : q.get('page') || 'page')
+    const label = what.trim().replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'page'
+    const d = new Date()
+    const two = (n) => String(n).padStart(2, '0')
+    const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`
+    return `${SITE.split('.')[0]}_${label}_${stamp}${part > 1 ? `_${part}` : ''}.zip`
+  }
+
+  // The part being filled: its pieces (each file's header, then its bytes)
+  // and entries, and its size so far (the next header's offset).
+  const newPart = () => ({ parts: [], entries: [], size: 0 })
+
+  // The part, finished (its directory) and handed to Firefox to save.
+  function savePart(run, zip) {
+    if (!zip.entries.length) return
+    run.part++
+    const name = zipName(run.part)
+    saveBlob(new Blob([...zip.parts, zipDirectory(zip.entries, zip.size)], { type: 'application/zip' }), name, ZIP_LIFE_MS)
+    info(`page download: part ${run.part} saved as ${name} (${zip.entries.length} files, ${(zip.size / 1048576).toFixed(1)} MB)`)
+    pageToast(t('pagePart')(run.part))
+  }
+
+  async function downloadPage() {
+    if (pageRun) return
+    // Each post once, in page order; the ones done here (⬇ ✓) stay out, so
+    // a second run after the autopager brought more takes only the new ones.
+    const seen = new Set()
+    const cards = siteLinks().filter(link => {
+      const id = postId(link)
+      if (id === '?' || seen.has(id) || link.dataset.ibhDl === 'done' || link.dataset.ibhDl === 'busy') return false
+      seen.add(id)
+      return true
+    })
+    if (!cards.length) { notice(t('pageNone')); return }
+    const run = { stop: false, aborts: new Set(), done: 0, failed: 0, total: cards.length, toApp: false, part: 0 }
+    pageRun = run
+    showPageRun()
+    run.toApp = await appUp()
+    if (!run.toApp && !GM_XHR) {
+      pageRun = null
+      showPageRun()
+      notice(t('dlFail'))
+      warn('page download: no GM_xmlhttpRequest, and the app is off')
+      return
+    }
+    info(`page download: ${cards.length} posts ${run.toApp ? 'to the app' : 'into zip files'}`)
+    notice(t('pageStart')(cards.length))
+    const zip = { now: newPart() }
+    const when = dosStamp(new Date())
+    const next = async () => {
+      const link = cards.shift()
+      if (!link || run.stop) return
+      const post = postId(link)
+      setPost(post, 'busy')
+      try {
+        if (run.toApp) await pageToApp(link)
+        else await pageToZip(run, link, zip, when)
+        setPost(post, 'done')
+        run.done++
+      } catch (e) {
+        setPost(post, run.stop ? null : 'failed')
+        if (!run.stop) { run.failed++; warn(`page download: post ${post} failed — ${describeError(e)}`) }
+      }
+      showPageRun()
+      return next()
+    }
+    await Promise.all(Array.from({ length: PAGE_PARALLEL }, next))
+    if (!run.toApp) savePart(run, zip.now)
+    pageRun = null
+    showPageRun()
+    info(`page download: ${run.stop ? 'stopped' : 'done'} — ${run.done} posts, ${run.failed} failed`)
+    if (!run.stop) notice(t(run.toApp ? 'pageApp' : 'pageDone')(run.done, run.failed))
+  }
+
+  // One post into the app's queue, its page read for the tags.
+  async function pageToApp(link) {
+    const { url, page } = await cardFile(link, true)
+    if (!url) throw new Error('no file found')
+    if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
+  }
+
+  // One post's file into the zip being filled: fetched whole, its CRC read
+  // in slices, then added; a part that would pass PAGE_ZIP_MAX is saved
+  // first. The adding runs without a pause, so the two at once can't mix
+  // their pieces.
+  async function pageToZip(run, link, zip, when) {
+    const post = postId(link)
+    const { url } = await cardFile(link, false)
+    if (!url) throw new Error('no file found')
+    if (!siteFile(url)) throw new Error(`not on the site’s hosts: ${url}`)
+    const job = fetchFile(url, (loaded, total) => setPost(post, 'busy', `${Math.round((loaded / total) * 100)}%`))
+    run.aborts.add(job.abort)
+    let blob
+    try { blob = await job.done } finally { run.aborts.delete(job.abort) }
+    let crc = 0
+    for (let at = 0; at < blob.size; at += CRC_SLICE) crc = crc32(new Uint8Array(await blob.slice(at, at + CRC_SLICE).arrayBuffer()), crc)
+    if (run.stop) throw new Error('stopped')
+    if (zip.now.size + blob.size > PAGE_ZIP_MAX) { savePart(run, zip.now); zip.now = newPart() }
+    const entry = { name: new TextEncoder().encode(fileName(post, url)), crc, size: blob.size, offset: zip.now.size, ...when }
+    const head = zipLocalHeader(entry)
+    zip.now.parts.push(head, blob)
+    zip.now.entries.push(entry)
+    zip.now.size += head.length + blob.size
   }
 
   // src/search/site-search.ts
@@ -2414,86 +2894,6 @@
     dbg(`userAgent: ${navigator.userAgent}`)
   }
 
-  // src/page/bulk.ts
-  // ── Mass favorite ──
-  // ♥ next to 🕒 turns a mode on where a tap on a thumbnail favorites and
-  // upvotes the post on the spot (like the site's own heart does) instead of
-  // opening it, and marks the thumbnail. Tap ♥ again to leave.
-  const HEART_ICON = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z'
-  let bulkMode = false
-
-  const wantsBulkButton = () => !!CFG.bulkFavButton && SITE === 'rule34.xxx' && !!userId() && !!document.querySelector(SITE_LINK)
-
-  function setBulkMode(on) {
-    bulkMode = on
-    const heart = control('.bulkfab')
-    if (heart) heart.classList.toggle('on', on)
-    pageToast(t(on ? 'bulkOn' : 'bulkOff'))
-    info(`mass favorite ${on ? 'on' : 'off'}`)
-  }
-
-  let pageToastTimer = 0
-  function pageToast(text) {
-    if (!shadow) return
-    let toast = control('.pagetoast')
-    if (!toast) { toast = el('div', { class: 'pagetoast' }); shadow.appendChild(toast) }
-    toast.textContent = text
-    toast.style.opacity = '1'
-    clearTimeout(pageToastTimer)
-    pageToastTimer = setTimeout(() => { toast.style.opacity = '0' }, 2200)
-  }
-
-  // A mark on the thumbnail: ♥ done, … working, ✕ failed.
-  /**
-   * @param tone    its background
-   */
-  function bulkBadge(link, text, tone, cls = 'ibh-bulkbadge') {
-    let badge = link.querySelector(`.${cls}`)   // made below
-    if (!badge) {
-      badge = document.createElement('span')
-      badge.className = cls
-      badge.dataset.ibhUi = '1'   // the site theme leaves it alone
-      if (getComputedStyle(link).position === 'static') link.style.position = 'relative'
-      link.appendChild(badge)
-    }
-    badge.textContent = text
-    badge.style.background = tone
-    return badge
-  }
-
-  /** @param via  for the log */
-  async function bulkFavorite(link, via = 'mass favorite') {
-    const id = postId(link)
-    if (link.dataset.ibhBulk) return   // done or in progress
-    link.dataset.ibhBulk = '1'
-    bulkBadge(link, '…', 'rgba(15, 20, 23, .85)')
-    try {
-      const { code } = await favoritePost(id, false)
-      if (code === '2') { bulkBadge(link, '✕', '#b42318'); pageToast(t('favLogin')); delete link.dataset.ibhBulk; return }
-      if (code !== '3' && code !== '1') throw new Error(`answer ${code.slice(0, 20)}`)
-      await upvotePost(id)
-      // The corner ❤️ (afterFavorite painted it) says it; without it, the ♥ badge.
-      if (wantsLiked()) link.querySelector('.ibh-bulkbadge')?.remove()
-      else bulkBadge(link, '♥', '#e5534b')
-      info(`${via}: post ${id} ${code === '3' ? 'favorited' : 'was a favorite'}, upvoted`)
-    } catch (e) {
-      delete link.dataset.ibhBulk
-      bulkBadge(link, '✕', '#b42318')
-      warn(`${via}: post ${id} failed — ${describeError(e)}`)
-    }
-  }
-
-  // Registered before the modal's click handler, so a tap favorites instead.
-  function onBulkClick(ev) {
-    if (!bulkMode || ev.button !== 0) return
-    // SITE_LINK ends in a: the link.
-    const link = asElement(ev.target)?.closest(SITE_LINK)
-    if (!link) return
-    ev.preventDefault()
-    ev.stopImmediatePropagation()
-    bulkFavorite(link)
-  }
-
   // src/panel/nav.ts
   // The host is often mounted while the page is still parsing, before the
   // post list exists, so the buttons are added whenever the list shows up.
@@ -3119,6 +3519,8 @@
     }
 
     .acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 12px; }
+    .acts.pagedl { padding-bottom: 4px; }
+    .pagedlnote { padding: 0 12px 8px; color: var(--ibh-faint); font-size: 11px; line-height: 1.4; }
     .acts button {
       flex: 1 1 auto; padding: 7px 10px;
       background: var(--ibh-tint); color: var(--ibh-accent);
@@ -3294,6 +3696,13 @@
     const body = el('div', { class: 'body' })
     statusBox = el('div')
     body.appendChild(statusBox)
+
+    // Downloads from the listing, first: the page's button is an action, not
+    // a setting, and the one most reached for.
+    body.appendChild(el('div', { class: 'sec', text: t('downloads') }))
+    body.appendChild(toggle('thumbDownload', t('tThumbDl'), null, repaintCards))
+    body.appendChild(el('div', { class: 'acts pagedl' }, [pageDownloadButton()]))
+    body.appendChild(el('div', { class: 'pagedlnote', text: t('pageDlNote') }))
 
     body.appendChild(el('div', { class: 'sec', text: t('fixes') }))
     body.appendChild(toggle('originalThumbs', t('tOriginal'), t('noteReload')))
@@ -5351,7 +5760,7 @@
   // the resolution, from rule34's API with the user's key; that API's gate
   // (r34Api) and its panel section.
 
-  // ── Card marks: ❤️ on favorites, the resolution ──
+  // ── Card marks: ❤️ on favorites, the resolution (and the ⬇, page-download) ──
   // likedBadge: a ❤️ in a favorite's top right, known from the favorites
   // index (read once a page, only its ids kept), the posts favorited here
   // (marks) and the user's own favorites page; holding it unfavorites the
@@ -5373,6 +5782,7 @@
     paintLiked(link)
     paintRes(link)
     wantDims(link)
+    paintDlButton(link)
   }
 
   function repaintCards() {
@@ -5818,56 +6228,89 @@
     }
   }
 
+  // What a saved file is called: SITE_ID.ext, the extension the file's own.
+  function fileName(post, url) {
+    const ext = (url.split(/[?#]/)[0].match(/\.(\w+)$/) || [])[1] || 'bin'
+    return `${SITE.split('.')[0]}_${post}.${ext}`
+  }
+
+  // A short message where the user is looking: the post viewer's toast while
+  // it is open, the page's otherwise.
+  function notice(text) {
+    if (modal && modal.open) flash(text)
+    else pageToast(text)
+  }
+
+  /**
+   * A file from the site's hosts, whole, as a Blob: GM_xmlhttpRequest, with
+   * the site as Referer. `progress` hears how far it got, twice a second at
+   * most; `abort` gives up (the promise then fails).
+   */
+  function fetchFile(url, progress) {
+    let req = null
+    let end = () => {}
+    const done = new Promise((resolve, reject) => {
+      let last = 0
+      let heard = Date.now()   // the last time any bytes came
+      let over = false
+      end = (ok, value) => {
+        if (over) return
+        over = true
+        clearInterval(watch)
+        if (ok) resolve(value)
+        else reject(new Error(value))
+      }
+      // A big video on a slow line can take many minutes: only silence ends it.
+      const watch = setInterval(() => {
+        if (Date.now() - heard < DL_STALL_MS) return
+        if (req && req.abort) req.abort()
+        end(false, `nothing received for ${DL_STALL_MS / 1000} s`)
+      }, 5000)
+      req = GM_xmlhttpRequest({
+        onprogress: e => {
+          heard = Date.now()
+          if (!progress || !e.total || Date.now() - last < 500) return
+          last = Date.now()
+          progress(e.loaded, e.total)
+        },
+        method: 'GET',
+        url,
+        responseType: 'blob',
+        // The video hosts refuse a request without the site as referrer (403),
+        // which the browser sends when it plays the video and the extension not.
+        headers: { Referer: `${location.origin}/` },
+        onload: res => {
+          if (res.status !== 200 || !res.response) end(false, `HTTP ${res.status}`)
+          else end(true, res.response)
+        },
+        onerror: () => end(false, 'network error'),
+        ontimeout: () => end(false, 'timeout'),
+      })
+    })
+    return { done, abort: () => { if (req && req.abort) req.abort(); end(false, 'stopped') } }
+  }
+
   // GM_download on Firefox for Android shows the save prompt but revokes its
   // blob: link right away, so confirming saves nothing. Same path, done here:
-  // fetch the file, hand Firefox a blob: link to save, and keep that link
-  // alive long enough to confirm the prompt.
+  // hand Firefox a blob: link to save, and keep that link alive long enough
+  // to confirm the prompt (`life`, ms).
+  function saveBlob(blob, name, life = BLOB_LIFE_MS) {
+    const href = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = href
+    a.download = name
+    a.style.display = 'none'
+    ;(document.body || document.documentElement).appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(href), life)
+  }
+
   function saveFile(url, name, done, progress) {
-    let last = 0
-    let heard = Date.now()   // the last time any bytes came
-    let over = false
-    const end = (ok, reason) => {
-      if (over) return
-      over = true
-      clearInterval(watch)
-      done(ok, reason)
-    }
-    // A big video on a slow line can take many minutes: only silence ends it.
-    const watch = setInterval(() => {
-      if (Date.now() - heard < DL_STALL_MS) return
-      if (req && req.abort) req.abort()
-      end(false, `nothing received for ${DL_STALL_MS / 1000} s`)
-    }, 5000)
-    const req = GM_xmlhttpRequest({
-      // A big file takes a while: report how far it got, twice a second at most.
-      onprogress: e => {
-        heard = Date.now()
-        if (!e.total || Date.now() - last < 500) return
-        last = Date.now()
-        progress(e.loaded, e.total)
-      },
-      method: 'GET',
-      url,
-      responseType: 'blob',
-      // The video hosts refuse a request without the site as referrer (403),
-      // which the browser sends when it plays the video and the extension not.
-      headers: { Referer: `${location.origin}/` },
-      onload: res => {
-        if (res.status !== 200 || !res.response) { end(false, `HTTP ${res.status}`); return }
-        const href = URL.createObjectURL(res.response)
-        const a = document.createElement('a')
-        a.href = href
-        a.download = name
-        a.style.display = 'none'
-        ;(document.body || document.documentElement).appendChild(a)
-        a.click()
-        a.remove()
-        setTimeout(() => URL.revokeObjectURL(href), BLOB_LIFE_MS)
-        end(true)
-      },
-      onerror: () => end(false, 'network error'),
-      ontimeout: () => end(false, 'timeout'),
-    })
+    fetchFile(url, progress).done.then(blob => {
+      saveBlob(blob, name)
+      done(true)
+    }, e => done(false, describeError(e)))
   }
 
   // The button follows the post on screen: spinning with the progress while
@@ -5905,8 +6348,7 @@
       setTimeout(refreshDlButton, DL_DONE_MS)
     }
     refreshDlButton()
-    if (modal && modal.open) flash(t(ok ? 'dlDone' : 'dlFail'))
-    else pageToast(t(ok ? 'dlDone' : 'dlFail'))   // the modal closed meanwhile
+    notice(t(ok ? 'dlDone' : 'dlFail'))   // the modal may have closed meanwhile
     if (ok) info(`download: post ${post} fetched, handed to Firefox to save`)
     else warn(`download: post ${post} failed — ${reason}`)
   }
@@ -5956,15 +6398,31 @@
       info(`download: post ${post} opened in a new tab (${GM_XHR ? 'not on the site’s hosts' : 'no GM_xmlhttpRequest'})`)
       return
     }
-    const ext = (url.split(/[?#]/)[0].match(/\.(\w+)$/) || [])[1] || 'bin'
-    const name = `${SITE.split('.')[0]}_${post}.${ext}`
+    downloadFile(post, url)
+  }
+
+  /**
+   * One post's file into Firefox's downloads (the viewer's 🦊⬇, a card's ⬇):
+   * counted in the viewer's top bar while it runs; false, and nothing
+   * started, when that post is downloading already. `after` hears how it
+   * ended, `progress` the percent.
+   */
+  function downloadFile(post, url, after, progress) {
+    if (downloading.has(post)) return false
+    const name = fileName(post, url)
     downloading.add(post)
     refreshDlButton()
     info(`download: post ${post} as ${name}`)
-    saveFile(url, name, (ok, reason) => dlFinished(post, ok, reason), (loaded, total) => {
-      dlPercent.set(post, Math.round((loaded / total) * 100))
+    saveFile(url, name, (ok, reason) => {
+      dlFinished(post, ok, reason)
+      if (after) after(ok)
+    }, (loaded, total) => {
+      const pct = Math.round((loaded / total) * 100)
+      dlPercent.set(post, pct)
       refreshDlButton()
+      if (progress) progress(pct)
     })
+    return true
   }
 
   // src/modal/modal.ts
@@ -7517,8 +7975,9 @@
   function onScrubDown(ev) {
     if (scrub || insidePanel(ev) || (modal && modal.open)) return
     if (ev.pointerType === 'mouse' && ev.button !== 0) return
-    // A press on a hold chip (⏮, 🔊) is a tap on it (onScrubClick), not a hold.
-    if (asElement(ev.target)?.closest('[data-ibh-chip], .ibh-liked')) return
+    // A press on a hold chip (⏮, 🔊) is a tap on it (onScrubClick), not a
+    // hold; on the ❤️ or the ⬇, a tap on those.
+    if (asElement(ev.target)?.closest('[data-ibh-chip], .ibh-liked, .ibh-dl')) return
     // data-ibh-video marks cards (trackCard).
     const card = asElement(ev.target)?.closest('[data-ibh-video]')
     if (!card || card.dataset.ibhKind === 'gif') return
@@ -9104,7 +9563,8 @@
   const HEADER_CSS = '#header #site-title { text-align: center; padding-left: 0; }'
 
   // The card marks: ❤️ top right (big enough to hold), the resolution top
-  // left; a favorite's other top-right badges step aside for the heart.
+  // left, ⬇ bottom right (a finger's size; a video's duration steps aside for
+  // it); a favorite's other top-right badges step aside for the heart.
   const CARD_MARKS_CSS = `
     .ibh-liked { position: absolute; top: 1px; right: 1px; z-index: 5; padding: 3px; font-size: 16px; line-height: 1;
       filter: drop-shadow(0 0 2px rgba(0, 0, 0, .8)); cursor: pointer; user-select: none; -webkit-user-select: none;
@@ -9112,7 +9572,15 @@
     .ibh-res { position: absolute; top: 3px; left: 3px; z-index: 4; pointer-events: none; padding: 0 3px; border-radius: 3px;
       font: 10px/1.4 ui-monospace, monospace; color: #fff; background: rgba(0, 0, 0, .65); }
     [data-ibh-liked] .ibh-heavy { right: 26px !important; }
-    [data-ibh-liked] .ibh-bulkbadge { right: 30px !important; }`
+    [data-ibh-liked] .ibh-bulkbadge { right: 30px !important; }
+    .ibh-dl { position: absolute; bottom: 3px; right: 3px; z-index: 5; min-width: 30px; height: 30px; padding: 0 7px;
+      box-sizing: border-box; border-radius: 15px; color: #fff; background: rgba(0, 0, 0, .6);
+      font: 600 16px/30px system-ui, sans-serif; text-align: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    [data-ibh-dl="busy"] > .ibh-dl { font-size: 12px; }
+    [data-ibh-dl="done"] > .ibh-dl { background: rgba(26, 127, 55, .9); }
+    [data-ibh-dl="failed"] > .ibh-dl { background: rgba(180, 35, 24, .9); }
+    :has(> .ibh-dl) > .ibh-dur { right: 37px !important; bottom: 11px !important; }`
 
   function injectPageCSS() {
     if (document.querySelector('style[data-ibh]')) return
@@ -9183,12 +9651,13 @@
   }).observe(document, { childList: true, subtree: true })
 
   installMemorySaver()
-  window.addEventListener('click', onHeartClick, true)  // first: a tap on a card's ❤️ opens nothing
+  window.addEventListener('click', onCardDlClick, true)   // first: a tap on a card's ⬇ downloads, opens nothing
+  window.addEventListener('click', onHeartClick, true)  // and on its ❤️ neither
   window.addEventListener('touchstart', onHeartTouchStart, { capture: true, passive: true })
   window.addEventListener('touchmove', onHeartTouchMove, { capture: true, passive: true })
   window.addEventListener('touchend', onHeartTouchEnd, true)
   window.addEventListener('touchcancel', onHeartTouchEnd, true)
-  window.addEventListener('contextmenu', ev => { if (asElement(ev.target)?.closest('.ibh-liked')) ev.preventDefault() }, true)
+  window.addEventListener('contextmenu', ev => { if (asElement(ev.target)?.closest('.ibh-liked, .ibh-dl')) ev.preventDefault() }, true)
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { loadLikedIds() }, { once: true })
   else loadLikedIds()
   window.addEventListener('click', onBulkClick, true)   // before the modal: in mass favorite a tap favorites

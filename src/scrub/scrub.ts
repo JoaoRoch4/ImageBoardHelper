@@ -187,8 +187,9 @@ let scrubClickUntil = 0
 function onScrubDown(ev: PointerEvent) {
   if (scrub || insidePanel(ev) || (modal && modal.open)) return
   if (ev.pointerType === 'mouse' && ev.button !== 0) return
-  // A press on a hold chip (⏮, 🔊) is a tap on it (onScrubClick), not a hold.
-  if (asElement(ev.target)?.closest('[data-ibh-chip], .ibh-liked')) return
+  // A press on a hold chip (⏮, 🔊) is a tap on it (onScrubClick), not a
+  // hold; on the ❤️ or the ⬇, a tap on those.
+  if (asElement(ev.target)?.closest('[data-ibh-chip], .ibh-liked, .ibh-dl')) return
   // data-ibh-video marks cards (trackCard).
   const card = asElement(ev.target)?.closest('[data-ibh-video]') as HTMLElement | null | undefined
   if (!card || card.dataset.ibhKind === 'gif') return

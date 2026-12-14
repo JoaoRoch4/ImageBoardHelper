@@ -57,6 +57,7 @@ const DEFAULTS = {
   appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (127.0.0.1:8745, its token) when it answers: the site's fast host, progress here
   playerButton:   true,   // ▶ Media Player, ⬇ App and ⚡ 1080p in a video post's ☰ menu: the video played, downloaded or converted by the user's QtMediaPlayer app
   copyLinkButton: true,   // 🔗 in the post's ☰ menu: copies the link to the post's own file (raw, not the sample)
+  thumbDownload:  true,   // ⬇ in each thumbnail's bottom right: downloads the post's file without opening it (to the app when its server answers, otherwise Firefox); the panel's "Download this page" does every post on the page
   modalOriginal:  'zoom', // images in the modal: 'zoom' shows the sample and fetches the original on zoom; 'always'
   theme:          PROFILE.theme as ThemeName, // the site's pages, the panel and the post viewer: 'normal', 'gelbooru', 'oled', 'gray', 'qtmp' (the QtMediaPlayer app's) or 'site' (the site's own pages); the default is the site's: gelbooru on gelbooru.com
   blockAds:       true,   // only the site's own scripts and frames load: no ad networks, no popunders (needs reload)

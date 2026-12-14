@@ -4,7 +4,7 @@ import { t } from '../core/i18n'
 import { dbg, info } from '../core/log'
 import { flash, modal } from '../modal/modal'
 import { GM_STORE } from '../storage/storage'
-import { GM_XHR, portableUrl } from './download'
+import { GM_XHR, notice, portableUrl } from './download'
 import { mmss } from '../modal/player'
 import { loadModalOriginal, postId } from '../modal/media'
 import { postInfo, type PostPage } from './post'
@@ -84,6 +84,8 @@ const APP_TIMEOUT_MS = 1500
 const APP_POLL_MS = 2000
 const APP_POLL_MISSES = 30   // a minute without an answer ends the following
 const appToken = () => (GM_STORE ? String(GM_getValue('appToken', '') || '') : '')
+// The user wants downloads to go through the app's server: on, with a token.
+export const appWanted = () => !!CFG.appBridge && !!appToken()
 function setAppToken(value: string) { if (GM_STORE) GM_setValue('appToken', String(value).trim()) }
 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
@@ -183,29 +185,59 @@ const PAGE_WAIT_MS = 300
 // ⬇ App or ⚡ 1080p by the app's server; false when it can't take it, and
 // the caller sends the intent link instead.
 async function appDownload(fileUrl: string, reduce: boolean, title: string) {
-  if (!CFG.appBridge || !appToken()) return false
+  if (!appWanted()) return false
   await appLogin()
   const post = postId(modal.link)
   // The modal fetched the page when it opened: usually there already.
   const page = await Promise.race([postInfo(post), new Promise<null>(resolve => setTimeout(() => resolve(null), PAGE_WAIT_MS))])
-  const body: AppDownloadRequest = { url: fileUrl, referer: `${location.origin}/`, title, reduce, post: appPost(modal.link, page) }
+  const id = await queueInApp(modal.link, fileUrl, reduce, title, page)
+  if (id === null) { info(`app server: post ${post} goes by the intent link`); return false }
+  flash(t(reduce ? 'appReduceQueued' : 'appQueued'))
+  followAppDownload(id, post)
+  return true
+}
+
+// One post into the app's download queue (POST /v1/download): its id
+// there, or null when the app didn't take it.
+async function queueInApp(link: HTMLAnchorElement, fileUrl: string, reduce: boolean, title: string, page: PostPage | null) {
+  const post = postId(link)
+  const body: AppDownloadRequest = { url: fileUrl, referer: `${location.origin}/`, title, reduce, post: appPost(link, page) }
   dbg(`app server: post ${post} sent ${body.post?.tags ? 'with its tags' : 'without tags (the app asks gallery-dl)'}`)
   const r = await appCall('POST', 'v1/download', body)
-  if (!r.ok) { info(`app server: ${r.stage} ${r.error}; post ${post} goes by the intent link`); return false }
+  if (!r.ok) { info(`app server: ${r.stage} ${r.error}; post ${post} not queued`); return null }
   const queued = r.json as AppDownloadQueued
   info(`app server: post ${post} queued as download ${queued.id}${reduce ? ', to convert' : ''}`)
-  flash(t(reduce ? 'appReduceQueued' : 'appQueued'))
-  followAppDownload(queued.id, post)
-  return true
+  return queued.id
+}
+
+// Whether the app's server answers now (a page download asks once, before
+// sending every post to it).
+export async function appUp() {
+  if (!appWanted()) return false
+  const r = await appCall('GET', 'v1/status')
+  if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
+  return r.ok
+}
+
+/**
+ * A card's post into the app's queue (a thumbnail's ⬇, the page download),
+ * with its page read whole first: no tap is waiting, so the tags always go.
+ * Its id there, or null when the app didn't take it.
+ * @param fileUrl   the post's file, as the card's ⬇ found it
+ */
+export async function appTake(link: HTMLAnchorElement, fileUrl: string, page: PostPage | null) {
+  await appLogin()
+  return queueInApp(link, fileUrl, false, `${SITE.split('.')[0]} ${postId(link)}`, page)
 }
 
 // Asks the app how a download goes until it (and its conversion) ends,
 // and says so on the page. The app answers while it downloads or converts
 // (a foreground service keeps it awake), so misses mean it went away.
-function followAppDownload(id: number, post: string) {
+export function followAppDownload(id: number, post: string) {
   let misses = 0
   let said = ''
-  const say = (key: 'appFailed' | 'appSaved' | 'appFits' | 'appConverted' | 'appConverting', line: string) => { if (said === key) return; said = key; flash(t(key)); info(`app server: post ${post} ${line}`) }
+  // notice: a card's download goes on with the viewer closed.
+  const say = (key: 'appFailed' | 'appSaved' | 'appFits' | 'appConverted' | 'appConverting', line: string) => { if (said === key) return; said = key; notice(t(key)); info(`app server: post ${post} ${line}`) }
   const tick = async () => {
     const r = await appCall('GET', `v1/download/${id}`)
     if (!r.ok) {
