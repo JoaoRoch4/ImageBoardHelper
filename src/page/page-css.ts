@@ -64,7 +64,8 @@ const TAP_CSS = `${THUMB} a:not([data-ibh-video]) { touch-action: manipulation; 
 const HEADER_CSS = '#header #site-title { text-align: center; padding-left: 0; }'
 
 // The card marks: ❤️ top right (big enough to hold), the resolution top
-// left; a favorite's other top-right badges step aside for the heart.
+// left, ⬇ bottom right (a finger's size; a video's duration steps aside for
+// it); a favorite's other top-right badges step aside for the heart.
 const CARD_MARKS_CSS = `
     .ibh-liked { position: absolute; top: 1px; right: 1px; z-index: 5; padding: 3px; font-size: 16px; line-height: 1;
       filter: drop-shadow(0 0 2px rgba(0, 0, 0, .8)); cursor: pointer; user-select: none; -webkit-user-select: none;
@@ -72,7 +73,15 @@ const CARD_MARKS_CSS = `
     .ibh-res { position: absolute; top: 3px; left: 3px; z-index: 4; pointer-events: none; padding: 0 3px; border-radius: 3px;
       font: 10px/1.4 ui-monospace, monospace; color: #fff; background: rgba(0, 0, 0, .65); }
     [data-ibh-liked] .ibh-heavy { right: 26px !important; }
-    [data-ibh-liked] .ibh-bulkbadge { right: 30px !important; }`
+    [data-ibh-liked] .ibh-bulkbadge { right: 30px !important; }
+    .ibh-dl { position: absolute; bottom: 3px; right: 3px; z-index: 5; min-width: 30px; height: 30px; padding: 0 7px;
+      box-sizing: border-box; border-radius: 15px; color: #fff; background: rgba(0, 0, 0, .6);
+      font: 600 16px/30px system-ui, sans-serif; text-align: center; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    [data-ibh-dl="busy"] > .ibh-dl { font-size: 12px; }
+    [data-ibh-dl="done"] > .ibh-dl { background: rgba(26, 127, 55, .9); }
+    [data-ibh-dl="failed"] > .ibh-dl { background: rgba(180, 35, 24, .9); }
+    :has(> .ibh-dl) > .ibh-dur { right: 37px !important; bottom: 11px !important; }`
 
 export function injectPageCSS() {
   if (document.querySelector('style[data-ibh]')) return

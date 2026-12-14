@@ -15,8 +15,9 @@ import { pageToast } from '../page/bulk'
 import { favoritePost } from '../post/votes'
 import { postId } from '../modal/media'
 import { el, rebuildPanel, toggle } from '../panel/panel'
+import { paintDlButton } from '../post/page-download'
 
-// ── Card marks: ❤️ on favorites, the resolution ──
+// ── Card marks: ❤️ on favorites, the resolution (and the ⬇, page-download) ──
 // likedBadge: a ❤️ in a favorite's top right, known from the favorites
 // index (read once a page, only its ids kept), the posts favorited here
 // (marks) and the user's own favorites page; holding it unfavorites the
@@ -38,6 +39,7 @@ export function paintCardMarks(link: HTMLElement) {
   paintLiked(link)
   paintRes(link)
   wantDims(link)
+  paintDlButton(link)
 }
 
 export function repaintCards() {

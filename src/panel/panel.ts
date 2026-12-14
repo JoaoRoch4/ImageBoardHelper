@@ -13,6 +13,7 @@ import { setCfg } from '../storage/storage'
 import { appControls, refreshAppStatus } from '../post/app'
 import { ensureFavSearch } from '../lists/favorites'
 import { apiSection, loadLikedIds, repaintCards } from '../thumbs/marks'
+import { pageDownloadButton } from '../post/page-download'
 import { ensureSiteSearch } from '../search/site-search'
 import { ensureFavPager } from '../lists/autopager'
 import { PLAY_RATES, SEEK_JUMPS, applyPlayRate } from '../modal/player'
@@ -164,6 +165,8 @@ const PANEL_CSS = `
     }
 
     .acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 12px; }
+    .acts.pagedl { padding-bottom: 4px; }
+    .pagedlnote { padding: 0 12px 8px; color: var(--ibh-faint); font-size: 11px; line-height: 1.4; }
     .acts button {
       flex: 1 1 auto; padding: 7px 10px;
       background: var(--ibh-tint); color: var(--ibh-accent);
@@ -340,6 +343,13 @@ function buildPanel() {
   const body = el('div', { class: 'body' })
   statusBox = el('div')
   body.appendChild(statusBox)
+
+  // Downloads from the listing, first: the page's button is an action, not
+  // a setting, and the one most reached for.
+  body.appendChild(el('div', { class: 'sec', text: t('downloads') }))
+  body.appendChild(toggle('thumbDownload', t('tThumbDl'), null, repaintCards))
+  body.appendChild(el('div', { class: 'acts pagedl' }, [pageDownloadButton()]))
+  body.appendChild(el('div', { class: 'pagedlnote', text: t('pageDlNote') }))
 
   body.appendChild(el('div', { class: 'sec', text: t('fixes') }))
   body.appendChild(toggle('originalThumbs', t('tOriginal'), t('noteReload')))

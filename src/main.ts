@@ -30,6 +30,8 @@ import './post/post'
 import { GM_STORE, STORE_KEYS, restoreCfg, setCfg, setMovedIn, storeReady } from './storage/storage'
 import './post/download'
 import './post/app'
+import './post/zip'
+import { onCardDlClick } from './post/page-download'
 import './lists/later'
 import { ensureFavSearch } from './lists/favorites'
 import './search/suggest'
@@ -102,12 +104,13 @@ new MutationObserver(records => {
 }).observe(document, { childList: true, subtree: true })
 
 installMemorySaver()
-window.addEventListener('click', onHeartClick, true)  // first: a tap on a card's ❤️ opens nothing
+window.addEventListener('click', onCardDlClick, true)   // first: a tap on a card's ⬇ downloads, opens nothing
+window.addEventListener('click', onHeartClick, true)  // and on its ❤️ neither
 window.addEventListener('touchstart', onHeartTouchStart, { capture: true, passive: true })
 window.addEventListener('touchmove', onHeartTouchMove, { capture: true, passive: true })
 window.addEventListener('touchend', onHeartTouchEnd, true)
 window.addEventListener('touchcancel', onHeartTouchEnd, true)
-window.addEventListener('contextmenu', ev => { if (asElement(ev.target)?.closest('.ibh-liked')) ev.preventDefault() }, true)
+window.addEventListener('contextmenu', ev => { if (asElement(ev.target)?.closest('.ibh-liked, .ibh-dl')) ev.preventDefault() }, true)
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { loadLikedIds() }, { once: true })
 else loadLikedIds()
 window.addEventListener('click', onBulkClick, true)   // before the modal: in mass favorite a tap favorites

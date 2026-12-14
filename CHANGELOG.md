@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.6.0
+
+- ⬇ on each thumbnail (`thumbDownload`, on by default): a tap downloads
+  the post's own file without opening it (the original image, the GIF, the
+  video), found in what the page already loaded or on the post page's
+  Original image link. With `appBridge` on and the app answering it goes
+  into the app's queue with its page and tags; otherwise Firefox saves it,
+  as the viewer's 🦊⬇ does. The ⬇ shows the progress, then ✓ or ✕
+- **⬇ Download this page** in the panel's new downloads section, at its top: every
+  post on the page (the autopager's too, minus the ones already ✓), two at
+  a time, into the app or into `.zip` files of up to 150 MB, so Firefox
+  asks once per part instead of once per post. The zip is written by the
+  script itself (`src/post/zip.ts`, stored files, no compression; tested in
+  `tools/zip.test.mts`). ⏹ Stop keeps what was downloaded
+
 ## 2.5.0
 
 - The app gets rule34's API key and the page's cookies from the script
