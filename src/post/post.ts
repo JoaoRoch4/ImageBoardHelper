@@ -33,19 +33,51 @@ export const onOwnFavorites = () => {
 export type PostPage = ReturnType<typeof readPostPage>
 export const postInfos: Map<string, Promise<PostPage | null>> = new Map()   // id -> Promise<{ fav, tags } | null>
 
+// Why a post's page couldn't be read, by post id, for the log line of
+// whoever needed it (the page download's "no file found" said nothing).
+export const postFails: Map<string, string> = new Map()
+const POST_RETRIES = 3            // a 429 or 503 is asked again this many times
+const POST_BACKOFF_MS = 2000      // then doubled each time, unless Retry-After says
+let postPauseUntil = 0            // after a 429/503 every read waits until then, not just the one refused
+
+async function readPost(id: string): Promise<PostPage> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = postPauseUntil - Date.now()
+    if (wait > 0) await new Promise(done => setTimeout(done, wait))
+    const res = await fetch(`/index.php?page=post&s=view&id=${encodeURIComponent(id)}`, { credentials: 'same-origin' })
+    if (res.ok) {
+      const page = readPostPage(await res.text())
+      // A page without the post's sidebar: a challenge or an error page, not the post.
+      if (!page.original && !page.tags.length) throw new Error(`HTTP ${res.status}, but no post on the page`)
+      return page
+    }
+    // Too many reads at once (a whole page downloaded): wait, then again.
+    if ((res.status === 429 || res.status === 503) && attempt < POST_RETRIES) {
+      const after = Number(res.headers.get('Retry-After'))
+      postPauseUntil = Math.max(postPauseUntil, Date.now() + (after > 0 ? after * 1000 : POST_BACKOFF_MS * 2 ** attempt))
+      dbg(`post page: ${id} got HTTP ${res.status}, again in ${Math.round((postPauseUntil - Date.now()) / 1000)} s`)
+      continue
+    }
+    throw new Error(`HTTP ${res.status}`)
+  }
+}
+
 export function postInfo(id: string) {
   let p = postInfos.get(id)
   if (!p) {
-    p = fetch(`/index.php?page=post&s=view&id=${encodeURIComponent(id)}`, { credentials: 'same-origin' })
-      .then(res => (res.ok ? res.text() : null))
-      .then(html => (html ? readPostPage(html) : null))
-      .then(page => {
-        // "Size: 1920x1080" in its statistics, for the resolution badge.
-        const size = page && page.stats.map(st => st.text.match(/^Size:\s*(\d+)\s*x\s*(\d+)/i)).find(Boolean)
-        if (size) setDims(id, Number(size[1]), Number(size[2]))
-        return page
-      })
-      .catch(() => null)
+    p = readPost(id).then(page => {
+      postFails.delete(id)
+      // "Size: 1920x1080" in its statistics, for the resolution badge.
+      const size = page.stats.map(st => st.text.match(/^Size:\s*(\d+)\s*x\s*(\d+)/i)).find(Boolean)
+      if (size) setDims(id, Number(size[1]), Number(size[2]))
+      return page
+    }, (e: unknown) => {
+      postFails.set(id, e instanceof Error ? e.message : String(e))
+      // Not kept: until 2.6.0 a failure stayed null for the page's life,
+      // and no later ask (a second page download, the viewer) read it again.
+      postInfos.delete(id)
+      return null
+    })
     postInfos.set(id, p)
   }
   return p

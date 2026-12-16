@@ -17,7 +17,8 @@ import { cacheGet } from '../urls/url-cache'
 import { cardPicture } from '../thumbs/covers'
 import { SITE_LINK, asElement, siteLinks } from '../modal/modal'
 import { knownOriginal, postId } from '../modal/media'
-import { postInfo, type PostPage } from './post'
+import { postFails, postInfo, type PostPage } from './post'
+import { apiFile } from '../thumbs/marks'
 import { GM_XHR, downloadFile, fetchFile, fileName, notice, saveBlob, siteFile } from './download'
 import { appTake, appUp, appWanted, followAppDownload } from './app'
 import { crc32, dosStamp, type ZipEntry, zipDirectory, zipLocalHeader } from './zip'
@@ -81,8 +82,20 @@ async function cardFile(link: HTMLAnchorElement, toApp: boolean): Promise<{ url:
   const cached = cachedFile(link)
   if (cached && !toApp) return { url: cached, page: null }
   // The sidebar's "Original image" link: the exact file.
-  const page = await postInfo(postId(link))
-  return { url: (page && page.original) || cached, page }
+  const post = postId(link)
+  const page = await postInfo(post)
+  const url = (page && page.original) || cached
+  if (url) return { url, page }
+  // Neither the page nor what the page found: rule34's API, with the key.
+  const fromApi = await apiFile(post)
+  if (fromApi) info(`download: post ${post} — its page failed (${postFails.get(post) || 'no Original image link'}), the file from the API`)
+  return { url: fromApi, page }
+}
+
+// "no file found", and why the post's page gave none.
+function noFile(post: string) {
+  const why = postFails.get(post)
+  return new Error(`no file found${why ? ` (post page: ${why})` : ' (no Original image link on the post page)'}`)
 }
 
 // A tap on a card's ⬇, ahead of every other click handler on the cards.
@@ -115,7 +128,7 @@ async function cardDownload(link: HTMLAnchorElement) {
   if (!url || !GM_XHR || !siteFile(url)) {
     setPost(post, 'failed')
     notice(t(url ? 'dlFail' : 'dlNoFile'))
-    warn(`card download: post ${post} — ${!url ? 'no file found' : GM_XHR ? `not on the site’s hosts: ${url}` : 'no GM_xmlhttpRequest'}`)
+    warn(`card download: post ${post} — ${!url ? noFile(post).message : GM_XHR ? `not on the site’s hosts: ${url}` : 'no GM_xmlhttpRequest'}`)
     return
   }
   const started = downloadFile(post, url, ok => setPost(post, ok ? 'done' : 'failed'), pct => setPost(post, 'busy', `${pct}%`))
@@ -234,7 +247,7 @@ export async function downloadPage() {
 // One post into the app's queue, its page read for the tags.
 async function pageToApp(link: HTMLAnchorElement) {
   const { url, page } = await cardFile(link, true)
-  if (!url) throw new Error('no file found')
+  if (!url) throw noFile(postId(link))
   if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
 }
 
@@ -245,7 +258,7 @@ async function pageToApp(link: HTMLAnchorElement) {
 async function pageToZip(run: PageRun, link: HTMLAnchorElement, zip: { now: ZipPart }, when: { time: number, date: number }) {
   const post = postId(link)
   const { url } = await cardFile(link, false)
-  if (!url) throw new Error('no file found')
+  if (!url) throw noFile(post)
   if (!siteFile(url)) throw new Error(`not on the site’s hosts: ${url}`)
   const job = fetchFile(url, (loaded, total) => setPost(post, 'busy', `${Math.round((loaded / total) * 100)}%`))
   run.aborts.add(job.abort)
