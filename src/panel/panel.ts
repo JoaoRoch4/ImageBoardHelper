@@ -10,7 +10,7 @@ import { clearHostCache } from '../urls/hosts'
 import { applyGifLimit } from '../thumbs/covers'
 import { modal } from '../modal/modal'
 import { setCfg } from '../storage/storage'
-import { appControls, refreshAppStatus } from '../post/app'
+import { appControls, appLogChanged, refreshAppStatus } from '../post/app'
 import { ensureFavSearch } from '../lists/favorites'
 import { apiSection, loadLikedIds, repaintCards } from '../thumbs/marks'
 import { pageDownloadButton } from '../post/page-download'
@@ -385,6 +385,7 @@ function buildPanel() {
   body.appendChild(toggle('playerButton', t('tPlayerBtn')))
   body.appendChild(toggle('appBridge', t('tAppBridge'), null, rebuildPanel))
   if (CFG.appBridge) body.appendChild(appControls())
+  if (CFG.appBridge) body.appendChild(toggle('appLog', t('tAppLog'), null, appLogChanged))
   body.appendChild(toggle('copyLinkButton', t('tCopyBtn')))
   body.appendChild(toggle('seekReel', t('tSeekReel')))
   const onScreen = () => { if (modal) applyPlayRate(modal.video) }

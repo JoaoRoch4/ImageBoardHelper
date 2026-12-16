@@ -11,7 +11,7 @@
 import { SITE } from '../core/site'
 import { CFG } from '../core/config'
 import { t } from '../core/i18n'
-import { describeError, info, warn } from '../core/log'
+import { dbg, describeError, info, warn } from '../core/log'
 import { thumbParts } from '../urls/hosts'
 import { cacheGet } from '../urls/url-cache'
 import { cardPicture } from '../thumbs/covers'
@@ -78,18 +78,22 @@ function cachedFile(link: HTMLElement) {
  * The card's file and, when it was read, its post page. For Firefox the
  * cache is enough; for the app the page is always read: its tags go along.
  */
-async function cardFile(link: HTMLAnchorElement, toApp: boolean): Promise<{ url: string | null, page: PostPage | null }> {
+// Where a card's file was found, for the log: what the page had already
+// loaded, the post page's Original image link, or rule34's API.
+type FileFrom = 'cache' | 'page' | 'api' | 'none'
+
+async function cardFile(link: HTMLAnchorElement, toApp: boolean): Promise<{ url: string | null, page: PostPage | null, from: FileFrom }> {
   const cached = cachedFile(link)
-  if (cached && !toApp) return { url: cached, page: null }
+  if (cached && !toApp) return { url: cached, page: null, from: 'cache' }
   // The sidebar's "Original image" link: the exact file.
   const post = postId(link)
   const page = await postInfo(post)
-  const url = (page && page.original) || cached
-  if (url) return { url, page }
+  if (page && page.original) return { url: page.original, page, from: 'page' }
+  if (cached) return { url: cached, page, from: 'cache' }
   // Neither the page nor what the page found: rule34's API, with the key.
   const fromApi = await apiFile(post)
   if (fromApi) info(`download: post ${post} — its page failed (${postFails.get(post) || 'no Original image link'}), the file from the API`)
-  return { url: fromApi, page }
+  return { url: fromApi, page, from: fromApi ? 'api' : 'none' }
 }
 
 // "no file found", and why the post's page gave none.
@@ -138,7 +142,7 @@ async function cardDownload(link: HTMLAnchorElement) {
 // ── The whole page ──
 // One run at a time; the panel's button stops it (what is in the zip so
 // far is still saved).
-type PageRun = { stop: boolean, aborts: Set<() => void>, done: number, failed: number, total: number, toApp: boolean, part: number }
+type PageRun = { stop: boolean, aborts: Set<() => void>, done: number, failed: number, total: number, toApp: boolean, part: number, why: Map<string, number>, start: number }
 let pageRun: PageRun | null = null
 let pageButton: HTMLButtonElement | null = null
 
@@ -204,7 +208,7 @@ export async function downloadPage() {
     return true
   })
   if (!cards.length) { notice(t('pageNone')); return }
-  const run: PageRun = { stop: false, aborts: new Set(), done: 0, failed: 0, total: cards.length, toApp: false, part: 0 }
+  const run: PageRun = { stop: false, aborts: new Set(), done: 0, failed: 0, total: cards.length, toApp: false, part: 0, why: new Map(), start: Date.now() }
   pageRun = run
   showPageRun()
   run.toApp = await appUp()
@@ -231,7 +235,14 @@ export async function downloadPage() {
       run.done++
     } catch (e) {
       setPost(post, run.stop ? null : 'failed')
-      if (!run.stop) { run.failed++; warn(`page download: post ${post} failed — ${describeError(e)}`) }
+      if (!run.stop) {
+        run.failed++
+        const why = describeError(e)
+        // Counted without the post's own parts (a URL), so the same reason adds up.
+        const kind = why.replace(/https?:\/\/\S+/g, '<url>')
+        run.why.set(kind, (run.why.get(kind) || 0) + 1)
+        warn(`page download: post ${post} failed — ${why}`)
+      }
     }
     showPageRun()
     return next()
@@ -240,14 +251,18 @@ export async function downloadPage() {
   if (!run.toApp) savePart(run, zip.now)
   pageRun = null
   showPageRun()
-  info(`page download: ${run.stop ? 'stopped' : 'done'} — ${run.done} posts, ${run.failed} failed`)
+  // One line with the time and why the failures failed, most first.
+  const whys = [...run.why].sort((a, b) => b[1] - a[1]).map(([why, n]) => `${n}× ${why}`).join('; ')
+  info(`page download: ${run.stop ? 'stopped' : 'done'} in ${((Date.now() - run.start) / 1000).toFixed(1)} s — ${run.done} of ${run.total} posts ${run.toApp ? 'to the app' : 'into zip files'}, ${run.failed} failed${whys ? ` (${whys})` : ''}`)
   if (!run.stop) notice(t(run.toApp ? 'pageApp' : 'pageDone')(run.done, run.failed))
 }
 
 // One post into the app's queue, its page read for the tags.
 async function pageToApp(link: HTMLAnchorElement) {
-  const { url, page } = await cardFile(link, true)
-  if (!url) throw noFile(postId(link))
+  const post = postId(link)
+  const { url, page, from } = await cardFile(link, true)
+  if (!url) throw noFile(post)
+  dbg(`page download: post ${post}, file from ${from}${page ? '' : ` (post page: ${postFails.get(post) || 'not read'})`}`)
   if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
 }
 

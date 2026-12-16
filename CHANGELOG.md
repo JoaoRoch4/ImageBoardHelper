@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.7.0
+
+- `appLog` (on; only with `appBridge`): the script's log goes to the app's
+  own log too, by a new route of the contract, `POST /v1/log` (50 lines a
+  request): every few seconds, warnings and errors at once, and what waits
+  when the tab hides. Each line goes through `redact()` (`src/core/redact.ts`,
+  tested in `tools/redact.test.mts`): never the app's token, a cookie or the
+  API key. An older app (404) gets nothing more until the next load; while
+  the app doesn't answer, the last 500 lines wait for it
+- The page download's last line says how long it took and why the failures
+  failed, counted (`done in 8.4 s — 28 of 42 posts to the app, 14 failed
+  (10× no file found (post page: HTTP 429); 4× …)`), and each post sent to
+  the app says where its file came from (the page's cache, the post page,
+  rule34's API)
+
 ## 2.6.1
 
 - A post page that fails to load is no longer remembered as empty for the
