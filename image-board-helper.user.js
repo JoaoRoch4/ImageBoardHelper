@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.6.1
+// @version      2.7.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.6.1'
+  const VERSION = '2.7.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -162,6 +162,7 @@
     rotateLandscape: true,  // in the modal player's fullscreen, lock wide videos to landscape
     modalPreload:   true,   // in the modal, have the next post loaded before the swipe
     appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (127.0.0.1:8745, its token) when it answers: the site's fast host, progress here
+    appLog:         true,   // with appBridge: the script's log goes to the app's log too (POST /v1/log), every few seconds, warnings and errors at once
     playerButton:   true,   // ▶ Media Player, ⬇ App and ⚡ 1080p in a video post's ☰ menu: the video played, downloaded or converted by the user's QtMediaPlayer app
     copyLinkButton: true,   // 🔗 in the post's ☰ menu: copies the link to the post's own file (raw, not the sample)
     thumbDownload:  true,   // ⬇ in each thumbnail's bottom right: downloads the post's file without opening it (to the app when its server answers, otherwise Firefox); the panel's "Download this page" does every post on the page
@@ -252,7 +253,7 @@
       tCopyBtn: 'Copy-link button in the post menu', copyLink: '🔗 Copy link', linkCopied: 'Link to the raw file copied', copyFailed: 'Could not copy the link',
       tPlayerBtn: 'Media Player buttons (▶ play, ⬇ download, ⚡ convert) in the post menu', appDlBtn: '⬇ App', appReduceBtn: '⚡ 1080p',
       bigVideo: 'Past this phone’s hardware decoder: ☰ → ⚡ 1080p converts it in the app',
-      tAppBridge: 'Talk to the app directly (its server)', appToken: 'App token', appOk: 'App connected', appDown: 'App not answering (open it)',
+      tAppLog: 'Send this log to the app', tAppBridge: 'Talk to the app directly (its server)', appToken: 'App token', appOk: 'App connected', appDown: 'App not answering (open it)',
       appBadToken: 'Wrong token', appNoStore: 'Needs Violentmonkey storage', appQueued: 'Downloading in the app',
       appReduceQueued: 'Downloading in the app, to convert', appSaved: 'Saved by the app', appFailed: 'The app’s download failed',
       appConverting: 'Converting in the app', appConverted: 'Converted by the app', appFits: 'Saved: it plays as it is',
@@ -344,7 +345,7 @@
       tCopyBtn: 'Botão de copiar link no menu do post', copyLink: '🔗 Copiar link', linkCopied: 'Link do arquivo raw copiado', copyFailed: 'Não deu para copiar o link',
       tPlayerBtn: 'Botões do Media Player (▶ tocar, ⬇ baixar, ⚡ converter) no menu do post', appDlBtn: '⬇ App', appReduceBtn: '⚡ 1080p',
       bigVideo: 'Grande demais para o decodificador do celular: ☰ → ⚡ 1080p converte no app',
-      tAppBridge: 'Falar direto com o app (servidor dele)', appToken: 'Token do app', appOk: 'App conectado', appDown: 'App sem resposta (abra o app)',
+      tAppLog: 'Mandar este log ao app', tAppBridge: 'Falar direto com o app (servidor dele)', appToken: 'Token do app', appOk: 'App conectado', appDown: 'App sem resposta (abra o app)',
       appBadToken: 'Token errado', appNoStore: 'Precisa do armazenamento do Violentmonkey', appQueued: 'Baixando no app',
       appReduceQueued: 'Baixando no app, para converter', appSaved: 'Salvo pelo app', appFailed: 'O download do app falhou',
       appConverting: 'Convertendo no app', appConverted: 'Convertido pelo app', appFits: 'Salvo: toca como está',
@@ -443,6 +444,13 @@
   const LOG_MAX = 250
   let onLogEntry = null   // the panel subscribes here once mounted
   function setOnLogEntry(v) { onLogEntry = v }
+  // Others that want every line as it is logged (the app's log, appLog): each
+  // gets the entries already in LOG first, then the new ones.
+  const logTaps = []
+  function tapLog(tap) {
+    for (const entry of LOG) tap(entry)
+    logTaps.push(tap)
+  }
 
   function log(level, msg) {
     const entry = { t: Date.now(), level, msg: String(msg) }
@@ -455,6 +463,7 @@
       console[fn](`[IBH] ${msg}`)
     }
     if (onLogEntry) onLogEntry(entry)
+    for (const tap of logTaps) tap(entry)
   }
 
   const dbg   = (m) => log('debug', m)
@@ -1001,6 +1010,37 @@
   const pastDecoder = (w, h, fps) => Math.max(w, h) > 1920 || Math.min(w, h) > 1088 ||
     (!!fps && Math.ceil(w / 16) * Math.ceil(h / 16) * Math.round(fps) > MB_PER_S)
 
+  // src/core/redact.ts
+  // What must never leave the script in a log line (the app's log, appLog):
+  // the app's token, the page's cookies, rule34's API key and user id. The
+  // log isn't meant to hold any of them; this is the guard in case a line
+  // ever quotes one (a URL with the key, a request's headers). Imports
+  // nothing: tools/redact.test.mts loads it as it is.
+
+  // Shorter values stay: a cookie of "1" or "true" would blank common words.
+  const SECRET_MIN = 8
+
+  /**
+   * The line with every secret replaced by "…".
+   * @param secrets   values known only at run time (the token, the cookies' values)
+   */
+  function redact(text, secrets) {
+    let out = text
+      // key=value pairs of the site's logins, in a URL or a cookie header
+      .replace(/\b(api_key|user_id|pass_hash|cf_clearance)=[^&\s;"']+/gi, '$1=…')
+      // an Authorization header's value
+      .replace(/\bBearer\s+[^\s"']+/gi, 'Bearer …')
+    for (const secret of secrets) {
+      if (secret.length >= SECRET_MIN) out = out.split(secret).join('…')
+    }
+    return out
+  }
+
+  /** The values of a cookie header ("a=1; b=2"), for redact()'s secrets. */
+  function cookieValues(cookie) {
+    return cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim()).filter(Boolean)
+  }
+
   // src/post/app.ts
   // The app buttons hand the user's own QtMediaPlayer app
   // (com.example.qtmediaplayer) the video's link, as an intent link to the
@@ -1249,6 +1289,96 @@
       setTimeout(tick, APP_POLL_MS)
     }
     setTimeout(tick, APP_POLL_MS)
+  }
+
+  // ── The script's log in the app's log (appLog, POST /v1/log) ──
+  // Every line the script logs, so the app's log window shows both sides of
+  // a download in one place (the user, 2026-12-16: "melhora o log do script
+  // e manda pro owlview"; the app's side is part 8 of its log window's
+  // design, "O log do script no app"). Only the lines the app hasn't had, at
+  // most APP_LOG_BATCH a request: APP_LOG_MS after the first line waiting,
+  // at once for a warning or an error, and when the tab hides. While the app
+  // doesn't answer they wait (the oldest dropped past APP_LOG_MAX); an app
+  // without the route answers 404, and nothing more goes until the next
+  // load. Each line passes redact() first: never the token, a cookie or the
+  // API key. A send logs only a change (the first batch kept, the app gone
+  // or back): a line per send would beget the next send.
+  const APP_LOG_MS = 3000          // the first line waiting goes this long after it
+  const APP_LOG_RETRY_MS = 15000   // after the app didn't answer
+  const APP_LOG_MAX = 500          // lines kept while the app doesn't answer
+  const APP_LOG_BATCH = 50         // lines per request (the contract's most)
+  const appLogQueue = []
+  let appLogTimer = 0
+  let appLogSending = false
+  let appLogGone = false           // the app has no /v1/log (404): none of this until the next load
+  let appLogSent = false           // said once, at the first batch the app kept
+  let appLogDown = false           // the last send failed: said once, until one works
+
+  const appLogWanted = () => appWanted() && !!CFG.appLog && !appLogGone
+  const urgent = (entry) => entry.level === 'warn' || entry.level === 'error'
+
+  // Called once, from main.ts: the lines logged so far, then every new one.
+  function startAppLog() {
+    tapLog(queueAppLog)
+    // A hidden tab's timers stop; what is waiting goes now.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) sendAppLog() })
+  }
+
+  function queueAppLog(entry) {
+    if (appLogGone) return
+    appLogQueue.push(entry)
+    if (appLogQueue.length > APP_LOG_MAX) appLogQueue.splice(0, appLogQueue.length - APP_LOG_MAX)
+    if (appLogWanted()) scheduleAppLog(urgent(entry) ? 0 : APP_LOG_MS)
+  }
+
+  function scheduleAppLog(ms) {
+    if (appLogTimer && ms > 0) return   // one is already waiting
+    clearTimeout(appLogTimer)
+    appLogTimer = setTimeout(sendAppLog, ms)
+  }
+
+  // The panel's appLog toggle: turned on, what waited goes now.
+  function appLogChanged() {
+    if (CFG.appLog) scheduleAppLog(0)
+  }
+
+  function noteAppLog(ok, why = '') {
+    if (ok !== appLogDown) return   // no change
+    appLogDown = !ok
+    dbg(ok ? 'app log: the app takes the lines again' : `app log: not sent (${why}); kept until the app answers`)
+  }
+
+  // A line as the app gets it: the secrets out.
+  function appLogLine(entry) {
+    const secrets = [appToken(), apiKey(), ...cookieValues(document.cookie)]
+    return { time: entry.t, level: entry.level, text: redact(entry.msg, secrets) }
+  }
+
+  async function sendAppLog() {
+    clearTimeout(appLogTimer)
+    appLogTimer = 0
+    if (appLogSending || !appLogQueue.length || !appLogWanted()) return
+    appLogSending = true
+    let next = 0   // ms to the next try; 0: none
+    try {
+      const lines = appLogQueue.slice(0, APP_LOG_BATCH)
+      const r = await appCall('POST', 'v1/log', { lines: lines.map(appLogLine) })
+      if (r.status === 404) {
+        appLogGone = true
+        appLogQueue.length = 0
+        info('app log: the app has no /v1/log (an older app); this log stays here')
+        return
+      }
+      if (!r.ok) { noteAppLog(false, `${r.stage} ${r.error}`); next = APP_LOG_RETRY_MS; return }
+      appLogQueue.splice(0, lines.length)
+      noteAppLog(true)
+      if (!appLogSent) { appLogSent = true; info(`app log: this log goes to the app's too (${(r.json).kept} lines kept)`) }
+      // What came meanwhile: at once when a warning waits or a batch is full, else in the usual time.
+      if (appLogQueue.length) next = appLogQueue.length >= APP_LOG_BATCH || appLogQueue.some(urgent) ? 1 : APP_LOG_MS
+    } finally {
+      appLogSending = false
+      if (next) scheduleAppLog(next)
+    }
   }
 
   // src/post/zip.ts
@@ -1501,18 +1631,21 @@
    * The card's file and, when it was read, its post page. For Firefox the
    * cache is enough; for the app the page is always read: its tags go along.
    */
+  // Where a card's file was found, for the log: what the page had already
+  // loaded, the post page's Original image link, or rule34's API.
+
   async function cardFile(link, toApp) {
     const cached = cachedFile(link)
-    if (cached && !toApp) return { url: cached, page: null }
+    if (cached && !toApp) return { url: cached, page: null, from: 'cache' }
     // The sidebar's "Original image" link: the exact file.
     const post = postId(link)
     const page = await postInfo(post)
-    const url = (page && page.original) || cached
-    if (url) return { url, page }
+    if (page && page.original) return { url: page.original, page, from: 'page' }
+    if (cached) return { url: cached, page, from: 'cache' }
     // Neither the page nor what the page found: rule34's API, with the key.
     const fromApi = await apiFile(post)
     if (fromApi) info(`download: post ${post} — its page failed (${postFails.get(post) || 'no Original image link'}), the file from the API`)
-    return { url: fromApi, page }
+    return { url: fromApi, page, from: fromApi ? 'api' : 'none' }
   }
 
   // "no file found", and why the post's page gave none.
@@ -1625,7 +1758,7 @@
       return true
     })
     if (!cards.length) { notice(t('pageNone')); return }
-    const run = { stop: false, aborts: new Set(), done: 0, failed: 0, total: cards.length, toApp: false, part: 0 }
+    const run = { stop: false, aborts: new Set(), done: 0, failed: 0, total: cards.length, toApp: false, part: 0, why: new Map(), start: Date.now() }
     pageRun = run
     showPageRun()
     run.toApp = await appUp()
@@ -1652,7 +1785,14 @@
         run.done++
       } catch (e) {
         setPost(post, run.stop ? null : 'failed')
-        if (!run.stop) { run.failed++; warn(`page download: post ${post} failed — ${describeError(e)}`) }
+        if (!run.stop) {
+          run.failed++
+          const why = describeError(e)
+          // Counted without the post's own parts (a URL), so the same reason adds up.
+          const kind = why.replace(/https?:\/\/\S+/g, '<url>')
+          run.why.set(kind, (run.why.get(kind) || 0) + 1)
+          warn(`page download: post ${post} failed — ${why}`)
+        }
       }
       showPageRun()
       return next()
@@ -1661,14 +1801,18 @@
     if (!run.toApp) savePart(run, zip.now)
     pageRun = null
     showPageRun()
-    info(`page download: ${run.stop ? 'stopped' : 'done'} — ${run.done} posts, ${run.failed} failed`)
+    // One line with the time and why the failures failed, most first.
+    const whys = [...run.why].sort((a, b) => b[1] - a[1]).map(([why, n]) => `${n}× ${why}`).join('; ')
+    info(`page download: ${run.stop ? 'stopped' : 'done'} in ${((Date.now() - run.start) / 1000).toFixed(1)} s — ${run.done} of ${run.total} posts ${run.toApp ? 'to the app' : 'into zip files'}, ${run.failed} failed${whys ? ` (${whys})` : ''}`)
     if (!run.stop) notice(t(run.toApp ? 'pageApp' : 'pageDone')(run.done, run.failed))
   }
 
   // One post into the app's queue, its page read for the tags.
   async function pageToApp(link) {
-    const { url, page } = await cardFile(link, true)
-    if (!url) throw noFile(postId(link))
+    const post = postId(link)
+    const { url, page, from } = await cardFile(link, true)
+    if (!url) throw noFile(post)
+    dbg(`page download: post ${post}, file from ${from}${page ? '' : ` (post page: ${postFails.get(post) || 'not read'})`}`)
     if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
   }
 
@@ -3750,6 +3894,7 @@
     body.appendChild(toggle('playerButton', t('tPlayerBtn')))
     body.appendChild(toggle('appBridge', t('tAppBridge'), null, rebuildPanel))
     if (CFG.appBridge) body.appendChild(appControls())
+    if (CFG.appBridge) body.appendChild(toggle('appLog', t('tAppLog'), null, appLogChanged))
     body.appendChild(toggle('copyLinkButton', t('tCopyBtn')))
     body.appendChild(toggle('seekReel', t('tSeekReel')))
     const onScreen = () => { if (modal) applyPlayRate(modal.video) }
@@ -9663,6 +9808,8 @@
 
 
   window.addEventListener('pagehide', flushUrlCache)
+  // The log into the app's (appLog): every line from here on, and the ones before.
+  startAppLog()
   // Opened now, while the page loads: the first cards are scanned during
   // that, and their wait (URLIDX_WAIT_MS) would otherwise pay the ~0.1 s
   // an open costs.

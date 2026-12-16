@@ -109,6 +109,7 @@ O usuário quer trazer vários recursos do app para o script no futuro (2026-11-
 - `core/i18n.ts` — `resolveLang`, `LANG`, `t`
 - `core/log.ts` — buffer de 250, níveis, espelho no console sob `debug`
 - `core/state.ts` — `STATE` observável pelo painel, `touch`
+- `core/redact.ts` — `redact`, `cookieValues`: tira o token do app, os cookies e a chave da API de uma linha de log antes de ela ir ao app (`appLog`); não importa nada: o `tools/redact.test.mts` o carrega
 - `urls/hosts.ts` — resolução de servidor de imagens: `HOSTS`, `imageBase`, `thumbParts`, `fileCandidates`
 - `urls/url-cache.ts` — cache de endereços: `cacheGet`, `cacheSet`, `cachedFirst`, `flushUrlCache`, `clearUrlCache`; o lado IndexedDB (`urlDb`, `urlPrefetch`, `urlPending`, `readUrls`, `flushUrlIndex`, `syncUrlIndex`, `sweepUrlIndex`, `clearUrlIndex`)
 - `video/limits.ts` — `pastDecoder`, a mesma regra do `vreduce::fits` do app (não importa nada: o MCP o carrega)
@@ -131,7 +132,7 @@ O usuário quer trazer vários recursos do app para o script no futuro (2026-11-
 - `post/post.ts` — `userId`, `onOwnFavorites`, `postInfo`, `readComments`, `readPostPage`, `lookUpFavorite`
 - `post/votes.ts` — `favoritePost`, `upvotePost`, `modalFavorite`, `modalUpvote`; o curtir com toque duplo no meio (`modalLike`, `popHeart`, `centerDoubleTap`)
 - `post/download.ts` — Baixar: `fetchFile` (o arquivo inteiro num Blob, pelo `GM_xmlhttpRequest`), `saveBlob` (o link `blob:` para o Firefox salvar), `downloadFile` (um post, do 🦊⬇ ou do ⬇ de uma miniatura), `modalDownload`, `rawFileUrl`, `copyRawLink`, `notice` (o aviso no modal aberto ou na página)
-- `post/app.ts` — o app QtMediaPlayer: `sendToApp`, `APP`, o servidor (`appCall`, `appDownload`, `queueInApp`, `appTake`, `appUp`, `followAppDownload`)
+- `post/app.ts` — o app QtMediaPlayer: `sendToApp`, `APP`, o servidor (`appCall`, `appDownload`, `queueInApp`, `appTake`, `appUp`, `followAppDownload`); o log do script no log do app (`appLog`, 2.7.0: `startAppLog`, `sendAppLog`, `POST /v1/log`, até 50 linhas por pedido, 404 para até recarregar)
 - `post/page-download.ts` — downloads pela listagem (2.6.0, pedido do usuário em 2026-12-14: "coloque um botão de download na thumb e a opção de baixar a página inteira"): o ⬇ de cada miniatura (`thumbDownload`: `paintDlButton`, `onCardDlClick`, `cardDownload`) e o "Baixar esta página" no alto do painel (`pageDownloadButton`, `downloadPage`), dois posts por vez. Vão para o app quando o `appBridge` está ligado e ele responde (com a página e as tags), senão o Firefox salva: um post é um arquivo, a página é um `.zip` por parte de até 150 MB (`PAGE_ZIP_MAX`), porque o Firefox para Android pede confirmação a cada download. O arquivo vem do que a página já achou (o cache de endereços) ou do link "Original image" da página do post
 - `post/zip.ts` — o `.zip` escrito à mão, arquivos guardados sem compressão (`crc32`, `dosStamp`, `zipLocalHeader`, `zipDirectory`; não importa nada: o `tools/zip.test.mts` o carrega e confere com o `zipfile` do Python)
 - `storage/storage.ts` — `setCfg` e as cópias (`backupCfg`, `restoreCfg`), IndexedDB `idbGet/idbSet`, `storeGet/storeSet`, `storeReady`/`moveIn`, `GM_STORE`, `STORE_KEYS`

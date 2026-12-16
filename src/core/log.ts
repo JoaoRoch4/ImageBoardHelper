@@ -10,6 +10,13 @@ export const LOG: LogEntry[] = []
 export const LOG_MAX = 250
 export let onLogEntry: ((entry: LogEntry) => void) | null = null   // the panel subscribes here once mounted
 export function setOnLogEntry(v: typeof onLogEntry) { onLogEntry = v }
+// Others that want every line as it is logged (the app's log, appLog): each
+// gets the entries already in LOG first, then the new ones.
+const logTaps: ((entry: LogEntry) => void)[] = []
+export function tapLog(tap: (entry: LogEntry) => void) {
+  for (const entry of LOG) tap(entry)
+  logTaps.push(tap)
+}
 
 export function log(level: LogLevel, msg: unknown) {
   const entry = { t: Date.now(), level, msg: String(msg) }
@@ -22,6 +29,7 @@ export function log(level: LogLevel, msg: unknown) {
     console[fn](`[IBH] ${msg}`)
   }
   if (onLogEntry) onLogEntry(entry)
+  for (const tap of logTaps) tap(entry)
 }
 
 export const dbg   = (m: string) => log('debug', m)

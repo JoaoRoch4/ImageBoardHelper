@@ -1,7 +1,7 @@
 import { SITE } from '../core/site'
 import { CFG } from '../core/config'
 import { t } from '../core/i18n'
-import { dbg, info } from '../core/log'
+import { dbg, info, tapLog, type LogEntry } from '../core/log'
 import { flash, modal } from '../modal/modal'
 import { GM_STORE } from '../storage/storage'
 import { GM_XHR, notice, portableUrl } from './download'
@@ -10,6 +10,7 @@ import { loadModalOriginal, postId } from '../modal/media'
 import { postInfo, type PostPage } from './post'
 import { el } from '../panel/panel'
 import { apiKey } from '../thumbs/marks'
+import { cookieValues, redact } from '../core/redact'
 
 // The app buttons hand the user's own QtMediaPlayer app
 // (com.example.qtmediaplayer) the video's link, as an intent link to the
@@ -90,7 +91,7 @@ function setAppToken(value: string) { if (GM_STORE) GM_setValue('appToken', Stri
 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
 // where stage is 'token' (401) or 'app' (not answering, or its own error).
-function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
+function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
   return new Promise(resolve => {
     const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
     if (!GM_XHR) { down(); return }
@@ -258,4 +259,94 @@ export function followAppDownload(id: number, post: string) {
     setTimeout(tick, APP_POLL_MS)
   }
   setTimeout(tick, APP_POLL_MS)
+}
+
+// ── The script's log in the app's log (appLog, POST /v1/log) ──
+// Every line the script logs, so the app's log window shows both sides of
+// a download in one place (the user, 2026-12-16: "melhora o log do script
+// e manda pro owlview"; the app's side is part 8 of its log window's
+// design, "O log do script no app"). Only the lines the app hasn't had, at
+// most APP_LOG_BATCH a request: APP_LOG_MS after the first line waiting,
+// at once for a warning or an error, and when the tab hides. While the app
+// doesn't answer they wait (the oldest dropped past APP_LOG_MAX); an app
+// without the route answers 404, and nothing more goes until the next
+// load. Each line passes redact() first: never the token, a cookie or the
+// API key. A send logs only a change (the first batch kept, the app gone
+// or back): a line per send would beget the next send.
+const APP_LOG_MS = 3000          // the first line waiting goes this long after it
+const APP_LOG_RETRY_MS = 15000   // after the app didn't answer
+const APP_LOG_MAX = 500          // lines kept while the app doesn't answer
+const APP_LOG_BATCH = 50         // lines per request (the contract's most)
+const appLogQueue: LogEntry[] = []
+let appLogTimer = 0
+let appLogSending = false
+let appLogGone = false           // the app has no /v1/log (404): none of this until the next load
+let appLogSent = false           // said once, at the first batch the app kept
+let appLogDown = false           // the last send failed: said once, until one works
+
+const appLogWanted = () => appWanted() && !!CFG.appLog && !appLogGone
+const urgent = (entry: LogEntry) => entry.level === 'warn' || entry.level === 'error'
+
+// Called once, from main.ts: the lines logged so far, then every new one.
+export function startAppLog() {
+  tapLog(queueAppLog)
+  // A hidden tab's timers stop; what is waiting goes now.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sendAppLog() })
+}
+
+function queueAppLog(entry: LogEntry) {
+  if (appLogGone) return
+  appLogQueue.push(entry)
+  if (appLogQueue.length > APP_LOG_MAX) appLogQueue.splice(0, appLogQueue.length - APP_LOG_MAX)
+  if (appLogWanted()) scheduleAppLog(urgent(entry) ? 0 : APP_LOG_MS)
+}
+
+function scheduleAppLog(ms: number) {
+  if (appLogTimer && ms > 0) return   // one is already waiting
+  clearTimeout(appLogTimer)
+  appLogTimer = setTimeout(sendAppLog, ms)
+}
+
+// The panel's appLog toggle: turned on, what waited goes now.
+export function appLogChanged() {
+  if (CFG.appLog) scheduleAppLog(0)
+}
+
+function noteAppLog(ok: boolean, why = '') {
+  if (ok !== appLogDown) return   // no change
+  appLogDown = !ok
+  dbg(ok ? 'app log: the app takes the lines again' : `app log: not sent (${why}); kept until the app answers`)
+}
+
+// A line as the app gets it: the secrets out.
+function appLogLine(entry: LogEntry): AppLogLine {
+  const secrets = [appToken(), apiKey(), ...cookieValues(document.cookie)]
+  return { time: entry.t, level: entry.level, text: redact(entry.msg, secrets) }
+}
+
+async function sendAppLog() {
+  clearTimeout(appLogTimer)
+  appLogTimer = 0
+  if (appLogSending || !appLogQueue.length || !appLogWanted()) return
+  appLogSending = true
+  let next = 0   // ms to the next try; 0: none
+  try {
+    const lines = appLogQueue.slice(0, APP_LOG_BATCH)
+    const r = await appCall('POST', 'v1/log', { lines: lines.map(appLogLine) })
+    if (r.status === 404) {
+      appLogGone = true
+      appLogQueue.length = 0
+      info('app log: the app has no /v1/log (an older app); this log stays here')
+      return
+    }
+    if (!r.ok) { noteAppLog(false, `${r.stage} ${r.error}`); next = APP_LOG_RETRY_MS; return }
+    appLogQueue.splice(0, lines.length)
+    noteAppLog(true)
+    if (!appLogSent) { appLogSent = true; info(`app log: this log goes to the app's too (${(r.json as AppLogKept).kept} lines kept)`) }
+    // What came meanwhile: at once when a warning waits or a batch is full, else in the usual time.
+    if (appLogQueue.length) next = appLogQueue.length >= APP_LOG_BATCH || appLogQueue.some(urgent) ? 1 : APP_LOG_MS
+  } finally {
+    appLogSending = false
+    if (next) scheduleAppLog(next)
+  }
 }

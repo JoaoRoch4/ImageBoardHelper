@@ -120,3 +120,23 @@ interface AppLoginSaved {
   apiKey: boolean
   cookie: boolean
 }
+
+/** One line of the script's log, as Copy log writes it (core/log.ts's LogEntry). */
+interface AppLogLine {
+  /** When: ms since 1970 (LogEntry.t). */
+  time: number
+  level: 'debug' | 'info' | 'warn' | 'error'
+  /** In English; never a token, cookie or API key. */
+  text: string
+}
+
+/** POST /v1/log's body: the script's lines the app hasn't had yet, oldest first, at most 50. */
+interface AppLogRequest {
+  lines: AppLogLine[]
+}
+
+/** POST /v1/log's reply: 200, how many lines the app kept (the rest past 50, or malformed ones, dropped). */
+interface AppLogKept {
+  ok: true
+  kept: number
+}

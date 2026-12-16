@@ -29,7 +29,7 @@ import { asElement, modal } from './modal/modal'
 import './post/post'
 import { GM_STORE, STORE_KEYS, restoreCfg, setCfg, setMovedIn, storeReady } from './storage/storage'
 import './post/download'
-import './post/app'
+import { startAppLog } from './post/app'
 import './post/zip'
 import { onCardDlClick } from './post/page-download'
 import './lists/later'
@@ -56,6 +56,8 @@ import { applyAdBlock, installAdBlock } from './page/ads'
 import { injectPageCSS } from './page/page-css'
 
 window.addEventListener('pagehide', flushUrlCache)
+// The log into the app's (appLog): every line from here on, and the ones before.
+startAppLog()
 // Opened now, while the page loads: the first cards are scanned during
 // that, and their wait (URLIDX_WAIT_MS) would otherwise pay the ~0.1 s
 // an open costs.
