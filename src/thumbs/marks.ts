@@ -279,6 +279,22 @@ function r34Api(query: string, done: (json: unknown) => void) {
   return true
 }
 
+/**
+ * A post's file from rule34's API (its file_url), with the key: where the
+ * post's page can't be read (2026-12-15: 51 of 60 posts of a favorites
+ * page failed to download). null without a key, or when the API has none.
+ */
+export function apiFile(id: string): Promise<string | null> {
+  return new Promise(resolve => {
+    const sent = r34Api(`&id=${encodeURIComponent(id)}`, json => {
+      const post = Array.isArray(json) ? json[0] : null
+      const url = post && typeof post === 'object' && 'file_url' in post ? String(post.file_url) : ''
+      resolve(/^https?:\/\//.test(url) ? url.replace('//api-cdn-mp4.', '//api-cdn.') : null)
+    })
+    if (!sent) resolve(null)
+  })
+}
+
 function pumpDims() {
   while (dimsLive < DIMS_INFLIGHT && dimsQueue.length) {
     const id = dimsQueue.shift() as string   // not empty

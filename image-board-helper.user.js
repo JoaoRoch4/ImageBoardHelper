@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.6.0
+// @version      2.6.1
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.6.0'
+  const VERSION = '2.6.1'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -1505,8 +1505,20 @@
     const cached = cachedFile(link)
     if (cached && !toApp) return { url: cached, page: null }
     // The sidebar's "Original image" link: the exact file.
-    const page = await postInfo(postId(link))
-    return { url: (page && page.original) || cached, page }
+    const post = postId(link)
+    const page = await postInfo(post)
+    const url = (page && page.original) || cached
+    if (url) return { url, page }
+    // Neither the page nor what the page found: rule34's API, with the key.
+    const fromApi = await apiFile(post)
+    if (fromApi) info(`download: post ${post} — its page failed (${postFails.get(post) || 'no Original image link'}), the file from the API`)
+    return { url: fromApi, page }
+  }
+
+  // "no file found", and why the post's page gave none.
+  function noFile(post) {
+    const why = postFails.get(post)
+    return new Error(`no file found${why ? ` (post page: ${why})` : ' (no Original image link on the post page)'}`)
   }
 
   // A tap on a card's ⬇, ahead of every other click handler on the cards.
@@ -1539,7 +1551,7 @@
     if (!url || !GM_XHR || !siteFile(url)) {
       setPost(post, 'failed')
       notice(t(url ? 'dlFail' : 'dlNoFile'))
-      warn(`card download: post ${post} — ${!url ? 'no file found' : GM_XHR ? `not on the site’s hosts: ${url}` : 'no GM_xmlhttpRequest'}`)
+      warn(`card download: post ${post} — ${!url ? noFile(post).message : GM_XHR ? `not on the site’s hosts: ${url}` : 'no GM_xmlhttpRequest'}`)
       return
     }
     const started = downloadFile(post, url, ok => setPost(post, ok ? 'done' : 'failed'), pct => setPost(post, 'busy', `${pct}%`))
@@ -1656,7 +1668,7 @@
   // One post into the app's queue, its page read for the tags.
   async function pageToApp(link) {
     const { url, page } = await cardFile(link, true)
-    if (!url) throw new Error('no file found')
+    if (!url) throw noFile(postId(link))
     if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
   }
 
@@ -1667,7 +1679,7 @@
   async function pageToZip(run, link, zip, when) {
     const post = postId(link)
     const { url } = await cardFile(link, false)
-    if (!url) throw new Error('no file found')
+    if (!url) throw noFile(post)
     if (!siteFile(url)) throw new Error(`not on the site’s hosts: ${url}`)
     const job = fetchFile(url, (loaded, total) => setPost(post, 'busy', `${Math.round((loaded / total) * 100)}%`))
     run.aborts.add(job.abort)
@@ -6022,6 +6034,22 @@
     return true
   }
 
+  /**
+   * A post's file from rule34's API (its file_url), with the key: where the
+   * post's page can't be read (2026-12-15: 51 of 60 posts of a favorites
+   * page failed to download). null without a key, or when the API has none.
+   */
+  function apiFile(id) {
+    return new Promise(resolve => {
+      const sent = r34Api(`&id=${encodeURIComponent(id)}`, json => {
+        const post = Array.isArray(json) ? json[0] : null
+        const url = post && typeof post === 'object' && 'file_url' in post ? String(post.file_url) : ''
+        resolve(/^https?:\/\//.test(url) ? url.replace('//api-cdn-mp4.', '//api-cdn.') : null)
+      })
+      if (!sent) resolve(null)
+    })
+  }
+
   function pumpDims() {
     while (dimsLive < DIMS_INFLIGHT && dimsQueue.length) {
       const id = dimsQueue.shift()   // not empty
@@ -6113,19 +6141,51 @@
   // with their kind (its sidebar). Only the parsed facts are kept.
   const postInfos = new Map()   // id -> Promise<{ fav, tags } | null>
 
+  // Why a post's page couldn't be read, by post id, for the log line of
+  // whoever needed it (the page download's "no file found" said nothing).
+  const postFails = new Map()
+  const POST_RETRIES = 3            // a 429 or 503 is asked again this many times
+  const POST_BACKOFF_MS = 2000      // then doubled each time, unless Retry-After says
+  let postPauseUntil = 0            // after a 429/503 every read waits until then, not just the one refused
+
+  async function readPost(id) {
+    for (let attempt = 0; ; attempt++) {
+      const wait = postPauseUntil - Date.now()
+      if (wait > 0) await new Promise(done => setTimeout(done, wait))
+      const res = await fetch(`/index.php?page=post&s=view&id=${encodeURIComponent(id)}`, { credentials: 'same-origin' })
+      if (res.ok) {
+        const page = readPostPage(await res.text())
+        // A page without the post's sidebar: a challenge or an error page, not the post.
+        if (!page.original && !page.tags.length) throw new Error(`HTTP ${res.status}, but no post on the page`)
+        return page
+      }
+      // Too many reads at once (a whole page downloaded): wait, then again.
+      if ((res.status === 429 || res.status === 503) && attempt < POST_RETRIES) {
+        const after = Number(res.headers.get('Retry-After'))
+        postPauseUntil = Math.max(postPauseUntil, Date.now() + (after > 0 ? after * 1000 : POST_BACKOFF_MS * 2 ** attempt))
+        dbg(`post page: ${id} got HTTP ${res.status}, again in ${Math.round((postPauseUntil - Date.now()) / 1000)} s`)
+        continue
+      }
+      throw new Error(`HTTP ${res.status}`)
+    }
+  }
+
   function postInfo(id) {
     let p = postInfos.get(id)
     if (!p) {
-      p = fetch(`/index.php?page=post&s=view&id=${encodeURIComponent(id)}`, { credentials: 'same-origin' })
-        .then(res => (res.ok ? res.text() : null))
-        .then(html => (html ? readPostPage(html) : null))
-        .then(page => {
-          // "Size: 1920x1080" in its statistics, for the resolution badge.
-          const size = page && page.stats.map(st => st.text.match(/^Size:\s*(\d+)\s*x\s*(\d+)/i)).find(Boolean)
-          if (size) setDims(id, Number(size[1]), Number(size[2]))
-          return page
-        })
-        .catch(() => null)
+      p = readPost(id).then(page => {
+        postFails.delete(id)
+        // "Size: 1920x1080" in its statistics, for the resolution badge.
+        const size = page.stats.map(st => st.text.match(/^Size:\s*(\d+)\s*x\s*(\d+)/i)).find(Boolean)
+        if (size) setDims(id, Number(size[1]), Number(size[2]))
+        return page
+      }, (e) => {
+        postFails.set(id, e instanceof Error ? e.message : String(e))
+        // Not kept: until 2.6.0 a failure stayed null for the page's life,
+        // and no later ask (a second page download, the viewer) read it again.
+        postInfos.delete(id)
+        return null
+      })
       postInfos.set(id, p)
     }
     return p

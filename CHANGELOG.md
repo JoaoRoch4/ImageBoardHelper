@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.6.1
+
+- A post page that fails to load is no longer remembered as empty for the
+  page's life: the next ask (another page download, the viewer) reads it
+  again. A 429 or 503 is asked again up to three times, after Retry-After
+  or 2, 4, 8 s, and every other read waits with it
+- The page download and the thumbnail ⬇ fall back to rule34's API (with
+  the key) for the file when the post page gives none, and the log says why
+  the page failed (`no file found (post page: HTTP 429)`) instead of a bare
+  `no file found` (51 of 60 posts of a favorites page failed so)
+
 ## 2.6.0
 
 - ⬇ on each thumbnail (`thumbDownload`, on by default): a tap downloads
