@@ -156,8 +156,43 @@ interface AppPostsRequest {
   posts: AppQueuedPost[]
 }
 
-/** POST /v1/posts's reply: 202, a download id per post in the same order (for GET /v1/download/<id>). */
+/** POST /v1/posts's reply: 202, a download id per post in the same order (for GET /v1/download/<id>), 0 for a post the app refused (malformed). */
 interface AppPostsQueued {
   ok: true
   ids: number[]
+}
+
+/** A post by where it is: the site's host and its id there. */
+interface AppPostKey {
+  site: string
+  id: string
+}
+
+/** POST /v1/known's body: the posts on a page, at most 500. */
+interface AppKnownRequest {
+  posts: AppPostKey[]
+}
+
+/**
+ * What the app has of a post: 'saved' (its file is in the app's database),
+ * 'queued' (waiting or downloading), 'failed' (its last download failed,
+ * while the app runs) or 'none'.
+ */
+type AppPostKnown = 'saved' | 'queued' | 'failed' | 'none'
+
+/** POST /v1/known's reply: 200, one per post in the same order. */
+interface AppKnownPosts {
+  ok: true
+  known: AppPostKnown[]
+}
+
+/** POST /v1/cancel's body: download ids (from /v1/download or /v1/posts) to stop, waiting or running; at most 500. */
+interface AppCancelRequest {
+  ids: number[]
+}
+
+/** POST /v1/cancel's reply: 200, how many it stopped (one already done, failed or unknown doesn't count). */
+interface AppCancelled {
+  ok: true
+  cancelled: number
 }

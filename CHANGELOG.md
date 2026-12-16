@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.9.0
+
+- The page asks the app which of its posts it already has (`POST /v1/known`,
+  a new route of the contract, with the app wanted): each card's ⬇ shows ✓
+  for a post the app saved, … for one waiting or downloading there (asked
+  again every few seconds until it ends) and ✕ for one that failed, after a
+  reload too. **⬇ Download this page** leaves out what the app already has
+  (2026-12-16: it sent the same posts again)
+- To the app, the page download now lasts until the app has saved what it
+  was sent, where the app can say: its ⏹ counts the posts the app saved, and
+  the last line says how many it saved and why the rest failed
+- ⏹ Stop works: it ends the run at once (a post on its way isn't sent) and
+  cancels in the app every download the run sent it that isn't done
+  (`POST /v1/cancel`, new); the cards cancelled go back to ⬇. Before, the
+  run ended as soon as the posts were handed over, and the app went on with
+  them
+- `POST /v1/posts` answers 0 for a post the app refused: it goes one by one
+  instead of being counted as queued
+- An older app (404 on a route) isn't asked again until the next load, and
+  the run counts each post done as it is handed over, as before
+
 ## 2.8.0
 
 - **⬇ Download this page** hands the app every post in one request

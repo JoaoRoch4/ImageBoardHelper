@@ -91,7 +91,7 @@ function setAppToken(value: string) { if (GM_STORE) GM_setValue('appToken', Stri
 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
 // where stage is 'token' (401) or 'app' (not answering, or its own error).
-function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest, timeout = APP_TIMEOUT_MS): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
+function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest | AppKnownRequest | AppCancelRequest, timeout = APP_TIMEOUT_MS): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
   return new Promise(resolve => {
     const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
     if (!GM_XHR) { down(); return }
@@ -245,9 +245,9 @@ const APP_POSTS_TIMEOUT_MS = 10000   // the app writes its queue before it answe
 let appPostsGone = false
 
 /**
- * Posts into the app's queue at once. Their download ids, in order (fewer
- * when a later request failed: the rest weren't queued), or null when the
- * app has no such route or took none.
+ * Posts into the app's queue at once. Their download ids, in order: 0 for
+ * a post the app refused, and fewer when a later request failed (the rest
+ * weren't queued); null when the app has no such route or took none.
  * @param items   each card with the file the page already found, or null
  */
 export async function appTakeMany(items: { link: HTMLAnchorElement, url: string | null }[]): Promise<number[] | null> {
@@ -274,25 +274,89 @@ export async function appTakeMany(items: { link: HTMLAnchorElement, url: string 
   return ids
 }
 
+// ── What the app has, and stopping what it was sent ──
+// The page asks the app which of its posts it already has (POST
+// /v1/known), so a page download skips them and each card shows it (the
+// user, 2026-12-16: "faz o script consultar com o app o que já foi baixado.
+// Porque ele está mandando o download repetido e que também não aparece na
+// página"), and the page download's ⏹ stops in the app what it sent there
+// (POST /v1/cancel: "conserta o parar que não funciona"). An older app
+// answers 404: then neither is asked again until the next load.
+const APP_KNOWN_BATCH = 500   // posts or ids per request (the contract's most)
+let appKnownGone = false
+let appCancelGone = false
+
+/**
+ * What the app has of each post on this site, in order, or null when it
+ * can't say (not wanted, not answering, an older app).
+ * @param posts   post ids on this page's site
+ */
+export async function appKnown(posts: string[]): Promise<AppPostKnown[] | null> {
+  if (appKnownGone || !appWanted() || !posts.length) return null
+  const known: AppPostKnown[] = []
+  for (let at = 0; at < posts.length; at += APP_KNOWN_BATCH) {
+    const keys: AppPostKey[] = posts.slice(at, at + APP_KNOWN_BATCH).map(id => ({ site: location.host, id }))
+    const r = await appCall('POST', 'v1/known', { posts: keys })
+    if (r.status === 404) {
+      appKnownGone = true
+      info('app server: the app has no /v1/known (an older app); it is not asked what it already has')
+      return null
+    }
+    if (!r.ok) { dbg(`app server: known ${r.stage} ${r.error}`); return null }
+    const got = (r.json as AppKnownPosts).known
+    // A short or odd answer says nothing about the posts it left out.
+    for (let i = 0; i < keys.length; i++) known.push(got[i] === 'saved' || got[i] === 'queued' || got[i] === 'failed' ? got[i] as AppPostKnown : 'none')
+  }
+  return known
+}
+
+// Whether the app can be asked what it has (false after its 404).
+export const appKnows = () => !appKnownGone && appWanted()
+
+/**
+ * Stops the app's downloads by their ids: how many it stopped, or null
+ * when it can't (an older app, not answering).
+ */
+export async function appCancel(ids: number[]): Promise<number | null> {
+  if (appCancelGone || !ids.length) return null
+  let cancelled = 0
+  for (let at = 0; at < ids.length; at += APP_KNOWN_BATCH) {
+    const r = await appCall('POST', 'v1/cancel', { ids: ids.slice(at, at + APP_KNOWN_BATCH) })
+    if (r.status === 404) {
+      appCancelGone = true
+      info('app server: the app has no /v1/cancel (an older app); what it was sent goes on')
+      return null
+    }
+    if (!r.ok) { info(`app server: cancel ${r.stage} ${r.error}`); return null }
+    cancelled += (r.json as AppCancelled).cancelled
+  }
+  return cancelled
+}
+
 // Asks the app how a download goes until it (and its conversion) ends,
 // and says so on the page. The app answers while it downloads or converts
 // (a foreground service keeps it awake), so misses mean it went away.
-export function followAppDownload(id: number, post: string) {
+// onEnd hears once how the download itself ended (a card's ⬇ shows it):
+// saved, or not (failed, cancelled, lost); a conversion after it doesn't count.
+export function followAppDownload(id: number, post: string, onEnd?: (saved: boolean) => void) {
   let misses = 0
   let said = ''
+  let ended = false
+  const end = (saved: boolean) => { if (!ended) { ended = true; onEnd?.(saved) } }
   // notice: a card's download goes on with the viewer closed.
   const say = (key: 'appFailed' | 'appSaved' | 'appFits' | 'appConverted' | 'appConverting', line: string) => { if (said === key) return; said = key; notice(t(key)); info(`app server: post ${post} ${line}`) }
   const tick = async () => {
     const r = await appCall('GET', `v1/download/${id}`)
     if (!r.ok) {
-      if (r.status === 404 || ++misses > APP_POLL_MISSES) { info(`app server: lost download ${id} of post ${post} (${r.error})`); return }
+      if (r.status === 404 || ++misses > APP_POLL_MISSES) { info(`app server: lost download ${id} of post ${post} (${r.error})`); end(false); return }
       setTimeout(tick, APP_POLL_MS)
       return
     }
     misses = 0
     const s = r.json as AppDownloadState
-    if (s.status === 'failed' || s.status === 'cancelled') { say('appFailed', `download ${s.status}${s.error ? ` — ${s.error}` : ''}`); return }
+    if (s.status === 'failed' || s.status === 'cancelled') { end(false); say('appFailed', `download ${s.status}${s.error ? ` — ${s.error}` : ''}`); return }
     if (s.status !== 'done') { setTimeout(tick, APP_POLL_MS); return }
+    end(true)
     const c = s.reduce
     if (!c) { say('appSaved', `saved as ${s.file}`); return }
     if (c.status === 'fits') { say('appFits', `saved as ${s.file}, within the decoder`); return }

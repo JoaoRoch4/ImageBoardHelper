@@ -20,7 +20,7 @@ import { knownOriginal, postId } from '../modal/media'
 import { postFails, postInfo, type PostPage } from './post'
 import { apiFile } from '../thumbs/marks'
 import { GM_XHR, downloadFile, fetchFile, fileName, notice, saveBlob, siteFile } from './download'
-import { appTake, appTakeMany, appUp, appWanted, followAppDownload } from './app'
+import { appCancel, appKnown, appKnows, appTake, appTakeMany, appUp, appWanted, followAppDownload } from './app'
 import { crc32, dosStamp, type ZipEntry, zipDirectory, zipLocalHeader } from './zip'
 import { pageToast } from '../page/bulk'
 import { el } from '../panel/panel'
@@ -34,15 +34,22 @@ const CRC_SLICE = 4 * 1024 * 1024          // a file's CRC is read in slices thi
 // The card's own state, on the link: busy, done, failed (none: idle).
 type CardState = 'busy' | 'done' | 'failed'
 
+// Each post's state, kept apart from its cards: a card the autopager
+// brings later (or brings twice) shows it too.
+const postStates = new Map<string, CardState>()
+
 // ⬇ in the card's bottom right (a video's duration steps aside,
-// CARD_MARKS_CSS), made once; gone with thumbDownload off.
+// CARD_MARKS_CSS), made once; gone with thumbDownload off. The app is asked
+// once whether it already has the post (askKnown).
 export function paintDlButton(link: HTMLElement) {
   const had = link.querySelector('.ibh-dl')
-  if (!CFG.thumbDownload || postId(link) === '?') { had?.remove(); return }
+  const post = postId(link)
+  if (!CFG.thumbDownload || post === '?') { had?.remove(); return }
+  askKnown(post)
   if (had) return
   if (getComputedStyle(link).position === 'static') link.style.position = 'relative'
   link.appendChild(el('span', { class: 'ibh-dl', 'data-ibh-ui': '', role: 'button', title: t('thumbDl'), text: '⬇' }))
-  setCard(link, (link.dataset.ibhDl || null) as CardState | null)
+  setCard(link, postStates.get(post) || (link.dataset.ibhDl || null) as CardState | null)
 }
 
 /**
@@ -60,7 +67,95 @@ function setCard(link: HTMLElement, state: CardState | null, shown?: string) {
 // Every card of the post: the autopager can bring one twice (a listing by
 // date shifts while it is read), and both say the same.
 function setPost(post: string, state: CardState | null, shown?: string) {
+  if (state) postStates.set(post, state)
+  else postStates.delete(post)
   for (const link of siteLinks()) if (postId(link) === post) setCard(link, state, shown)
+}
+
+// ── What the app already has ──
+// The posts on the page are asked in one request a moment after their cards
+// show up (POST /v1/known, only with the app wanted): saved ✓, waiting or
+// downloading …, failed ✕. The ones waiting are asked again every few
+// seconds until they end (watchPost), which also moves a page download's
+// count. An older app (404) isn't asked again until the next load.
+const KNOWN_WAIT_MS = 800       // cards gathered this long before one request
+const WATCH_MS = 3000           // posts waiting in the app asked again this often
+const WATCH_MISSES = 20         // a minute without an answer ends the watching
+const askedKnown = new Set<string>()
+let knownQueue: string[] = []
+let knownTimer = 0
+
+function askKnown(post: string) {
+  if (askedKnown.has(post) || !appKnows()) return
+  askedKnown.add(post)
+  knownQueue.push(post)
+  if (!knownTimer) knownTimer = window.setTimeout(flushKnown, KNOWN_WAIT_MS)
+}
+
+async function flushKnown() {
+  knownTimer = 0
+  const posts = knownQueue
+  knownQueue = []
+  const known = await appKnown(posts)
+  if (!known) return
+  let saved = 0
+  let queued = 0
+  posts.forEach((post, i) => {
+    const state = known[i]
+    if (state === 'saved') saved++
+    if (state === 'queued') queued++
+    // A post failed in the app, but done or going here, stays as it is here.
+    if (state === 'failed' && postStates.has(post)) return
+    settle(post, state || 'none')
+  })
+  if (saved || queued) info(`app server: of ${posts.length} posts on the page, the app has ${saved} saved and ${queued} waiting or downloading`)
+}
+
+const watched = new Set<string>()
+let watchTimer = 0
+let watchMisses = 0
+
+function watchPost(post: string) {
+  watched.add(post)
+  if (!watchTimer) watchTimer = window.setTimeout(watchTick, WATCH_MS)
+}
+
+async function watchTick() {
+  watchTimer = 0
+  const posts = [...watched]
+  if (!posts.length) return
+  const known = await appKnown(posts)
+  if (!known) {
+    if (!appKnows() || ++watchMisses > WATCH_MISSES) {
+      info(`app server: no word from the app on ${posts.length} posts it was downloading; their cards are left as they were`)
+      for (const post of posts) settle(post, 'lost')
+      return
+    }
+  } else {
+    watchMisses = 0
+    posts.forEach((post, i) => settle(post, known[i] || 'none'))
+  }
+  if (watched.size) watchTimer = window.setTimeout(watchTick, WATCH_MS)
+}
+
+/**
+ * What the app said of a post, on its cards and in the page download's
+ * count: saved ✓, failed ✕, waiting or downloading … (and asked again),
+ * none (cancelled, or never sent) back to ⬇; lost: the app stopped answering.
+ */
+function settle(post: string, state: AppPostKnown | 'lost') {
+  if (state === 'queued') { setPost(post, 'busy'); watchPost(post); return }
+  const wasWatched = watched.delete(post)
+  if (state === 'saved') setPost(post, 'done')
+  else if (state === 'failed') setPost(post, 'failed')
+  else if (state === 'none' && wasWatched) setPost(post, null)
+  const run = pageRun
+  if (!run || !run.pending.delete(post)) return
+  if (state === 'saved') run.done++
+  else if (state === 'lost') run.lost++
+  else countFailure(run, state === 'failed' ? 'the app’s download failed' : 'the app no longer has it')
+  showPageRun()
+  endWatch(run)
 }
 
 // What the page already found for the card's file: the video or GIF that
@@ -152,7 +247,13 @@ async function cardDownload(link: HTMLAnchorElement) {
 // ── The whole page ──
 // One run at a time; the panel's button stops it (what is in the zip so
 // far is still saved).
-type PageRun = { stop: boolean, aborts: Set<() => void>, done: number, failed: number, total: number, toApp: boolean, part: number, why: Map<string, number>, start: number }
+// For the app: appIds, each download it was sent (id → post), to cancel on
+// stop; pending, the posts sent that it hasn't finished, while the app can
+// say (appKnows), which the run waits for; lost, those it stopped saying.
+type PageRun = {
+  stop: boolean, aborts: Set<() => void>, done: number, failed: number, lost: number, total: number, toApp: boolean, part: number,
+  why: Map<string, number>, start: number, appIds: Map<number, string>, pending: Set<string>, handed: boolean, wake: (() => void) | null,
+}
 let pageRun: PageRun | null = null
 let pageButton: HTMLButtonElement | null = null
 
@@ -170,12 +271,51 @@ function showPageRun() {
   pageButton.textContent = run ? t('pageStop')(run.done + run.failed, run.total) : t('bPageDl')
 }
 
-function stopPage() {
-  if (!pageRun) return
-  pageRun.stop = true
-  for (const abort of pageRun.aborts) abort()
-  info('page download: stopped')
-  notice(t('pageStopped'))
+// Stops the run here at once (the posts on their way end without a send),
+// and in the app what it was sent and hasn't saved. The watching shows how
+// each one ended: the cancelled ones back to ⬇, the saved ✓.
+async function stopPage() {
+  const run = pageRun
+  if (!run) return
+  run.stop = true
+  endWatch(run)   // a run waiting for the app ends now
+  for (const abort of run.aborts) abort()
+  pageRun = null
+  showPageRun()
+  const ids = [...run.appIds.keys()]
+  if (!ids.length) { info('page download: stopped'); notice(t('pageStopped')); return }
+  const cancelled = await appCancel(ids)
+  if (cancelled === null) {
+    info(`page download: stopped here; the app goes on with the ${ids.length} downloads it was sent`)
+    notice(t('pageStopOld'))
+    return
+  }
+  info(`page download: stopped; the app cancelled ${cancelled} of the ${ids.length} downloads it was sent (the rest were done)`)
+  notice(t('pageStopApp')(cancelled))
+  for (const post of run.appIds.values()) watchPost(post)
+}
+
+// A failure, counted by its kind for the run's last line.
+function countFailure(run: PageRun, why: string) {
+  run.failed++
+  // Counted without the post's own parts (a URL), so the same reason adds up.
+  const kind = why.replace(/https?:\/\/\S+/g, '<url>')
+  run.why.set(kind, (run.why.get(kind) || 0) + 1)
+}
+
+// A post the app took: watched until it saves it, where the app can say;
+// otherwise counted done as handed over.
+function sentToApp(run: PageRun, post: string, id: number) {
+  run.appIds.set(id, post)
+  if (!appKnows()) { setPost(post, 'done'); run.done++; return }
+  run.pending.add(post)
+  setPost(post, 'busy')
+  watchPost(post)
+}
+
+// The run ends once every post is handed over and the app finished them.
+function endWatch(run: PageRun) {
+  if (run.stop || (run.handed && !run.pending.size)) run.wake?.()
 }
 
 // The zip's name: the site, what the page lists (its tags, or the page
@@ -218,10 +358,31 @@ export async function downloadPage() {
     return true
   })
   if (!cards.length) { notice(t('pageNone')); return }
-  const run: PageRun = { stop: false, aborts: new Set(), done: 0, failed: 0, total: cards.length, toApp: false, part: 0, why: new Map(), start: Date.now() }
+  const run: PageRun = {
+    stop: false, aborts: new Set(), done: 0, failed: 0, lost: 0, total: cards.length, toApp: false, part: 0,
+    why: new Map(), start: Date.now(), appIds: new Map(), pending: new Set(), handed: false, wake: null,
+  }
   pageRun = run
   showPageRun()
   run.toApp = await appUp()
+  if (run.stop) return
+  if (run.toApp) {
+    // What the app already has, saved or on its way, isn't sent again.
+    const known = await appKnown(cards.map(link => postId(link)))
+    if (run.stop) return
+    if (known) {
+      const had = cards.filter((link, i) => known[i] === 'saved' || known[i] === 'queued')
+      cards.forEach((link, i) => { if (known[i] === 'saved' || known[i] === 'queued') settle(postId(link), known[i]) })
+      if (had.length) {
+        for (let i = cards.length - 1; i >= 0; i--) if (had.includes(cards[i]!)) cards.splice(i, 1)
+        info(`page download: ${had.length} posts the app already has (saved, or waiting) stay out`)
+        notice(t('pageHad')(had.length))
+      }
+      if (!cards.length) { pageRun = null; showPageRun(); return }
+      run.total = cards.length
+      showPageRun()
+    }
+  }
   if (!run.toApp && !GM_XHR) {
     pageRun = null
     showPageRun()
@@ -236,10 +397,16 @@ export async function downloadPage() {
     // What it didn't take (an older app: all) goes one by one below.
     const ids = await appTakeMany(cards.map(link => ({ link, url: cachedFile(link) })))
     if (ids) {
-      const taken = cards.splice(0, ids.length)
-      for (const link of taken) setPost(postId(link), 'done')
-      run.done += taken.length
-      info(`page download: ${taken.length} posts handed to the app at once in ${((Date.now() - run.start) / 1000).toFixed(1)} s (downloads ${ids[0]}…${ids[ids.length - 1]}); it finds the files and downloads them${cards.length ? `, ${cards.length} go one by one` : ''}`)
+      // The ids are in the posts' order; 0 is one the app refused, which
+      // goes one by one below with those past the ids.
+      const sent = cards.splice(0, ids.length)
+      const refused = sent.filter((link, i) => !(ids[i]! > 0))
+      sent.forEach((link, i) => { if (ids[i]! > 0) sentToApp(run, postId(link), ids[i]!) })
+      cards.unshift(...refused)
+      const taken = sent.length - refused.length
+      info(`page download: ${taken} posts handed to the app at once in ${((Date.now() - run.start) / 1000).toFixed(1)} s; it finds the files and downloads them${refused.length ? `, ${refused.length} it refused` : ''}${cards.length ? `, ${cards.length} go one by one` : ''}`)
+      // Stopped while they went: the stop found no ids yet, so cancel them here.
+      if (run.stop) void appCancel(ids.filter(id => id > 0))
     }
   }
   const zip: { now: ZipPart } = { now: newPart() }
@@ -250,18 +417,18 @@ export async function downloadPage() {
     const post = postId(link)
     setPost(post, 'busy')
     try {
-      if (run.toApp) await pageToApp(link)
-      else await pageToZip(run, link, zip, when)
-      setPost(post, 'done')
-      run.done++
+      if (run.toApp) {
+        sentToApp(run, post, await pageToApp(run, link))
+      } else {
+        await pageToZip(run, link, zip, when)
+        setPost(post, 'done')
+        run.done++
+      }
     } catch (e) {
       setPost(post, run.stop ? null : 'failed')
       if (!run.stop) {
-        run.failed++
         const why = describeError(e)
-        // Counted without the post's own parts (a URL), so the same reason adds up.
-        const kind = why.replace(/https?:\/\/\S+/g, '<url>')
-        run.why.set(kind, (run.why.get(kind) || 0) + 1)
+        countFailure(run, why)
         warn(`page download: post ${post} failed — ${why}`)
       }
     }
@@ -270,21 +437,35 @@ export async function downloadPage() {
   }
   await Promise.all(Array.from({ length: run.toApp ? PAGE_PARALLEL_APP : PAGE_PARALLEL }, next))
   if (!run.toApp) savePart(run, zip.now)
-  pageRun = null
+  // Every post handed over: the run waits for the app to finish them
+  // (where it can say), and the ⏹ stays to cancel them there.
+  run.handed = true
+  if (run.pending.size && !run.stop) {
+    info(`page download: waiting for the app to download ${run.pending.size} posts`)
+    await new Promise<void>(resolve => { run.wake = resolve; endWatch(run) })
+  }
+  if (pageRun === run) pageRun = null
   showPageRun()
   // One line with the time and why the failures failed, most first.
   const whys = [...run.why].sort((a, b) => b[1] - a[1]).map(([why, n]) => `${n}× ${why}`).join('; ')
-  info(`page download: ${run.stop ? 'stopped' : 'done'} in ${((Date.now() - run.start) / 1000).toFixed(1)} s — ${run.done} of ${run.total} posts ${run.toApp ? 'to the app' : 'into zip files'}, ${run.failed} failed${whys ? ` (${whys})` : ''}`)
-  if (!run.stop) notice(t(run.toApp ? 'pageApp' : 'pageDone')(run.done, run.failed))
+  const where = !run.toApp ? 'into zip files' : run.appIds.size && !run.pending.size && !run.lost && appKnows() ? 'saved by the app' : 'to the app'
+  info(`page download: ${run.stop ? 'stopped' : 'done'} in ${((Date.now() - run.start) / 1000).toFixed(1)} s — ${run.done} of ${run.total} posts ${where}, ${run.failed} failed${run.lost ? `, ${run.lost} not heard of` : ''}${whys ? ` (${whys})` : ''}`)
+  if (!run.stop) notice(t(!run.toApp ? 'pageDone' : where === 'saved by the app' ? 'pageAppDone' : 'pageApp')(run.done, run.failed))
 }
 
-// One post into the app's queue, its page read for the tags.
-async function pageToApp(link: HTMLAnchorElement) {
+// One post into the app's queue, its page read for the tags: its download
+// id there. Stopped on the way, it isn't sent; sent while stopping, it is
+// cancelled in the app.
+async function pageToApp(run: PageRun, link: HTMLAnchorElement) {
   const post = postId(link)
   const { url, page, from } = await cardFile(link, true)
+  if (run.stop) throw new Error('stopped')
   if (!url) throw noFile(post)
   dbg(`page download: post ${post}, file from ${from}${page ? ', tags from its page' : ''}`)
-  if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
+  const id = await appTake(link, url, page)
+  if (id === null) throw new Error('the app did not take it')
+  if (run.stop) { void appCancel([id]); throw new Error('stopped') }
+  return id
 }
 
 // One post's file into the zip being filled: fetched whole, its CRC read
