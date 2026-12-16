@@ -91,14 +91,14 @@ function setAppToken(value: string) { if (GM_STORE) GM_setValue('appToken', Stri
 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
 // where stage is 'token' (401) or 'app' (not answering, or its own error).
-function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
+function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest, timeout = APP_TIMEOUT_MS): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
   return new Promise(resolve => {
     const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
     if (!GM_XHR) { down(); return }
     GM_xmlhttpRequest({
       method,
       url: `${APP_SERVER}/${route}`,
-      timeout: APP_TIMEOUT_MS,
+      timeout,
       headers: { Authorization: `Bearer ${appToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       data: body ? JSON.stringify(body) : undefined,
       onload: res => {
@@ -229,6 +229,49 @@ export async function appUp() {
 export async function appTake(link: HTMLAnchorElement, fileUrl: string, page: PostPage | null) {
   await appLogin()
   return queueInApp(link, fileUrl, false, `${SITE.split('.')[0]} ${postId(link)}`, page)
+}
+
+// ── A whole page at once (POST /v1/posts) ──
+// The page download hands the app every post in one request, without
+// reading their pages: the app finds each file and its tags itself
+// (rule34's API with the key from /v1/login, else gallery-dl) and downloads
+// them from its own queue, as many at once as it does (the user,
+// 2026-12-16: "Seria melhor o app guardar todos os links e baixar por conta
+// própria do que esperar um por um"). A file the page already found goes
+// along, so the app needn't look for it. An older app answers 404: then,
+// until the next load, the posts go one by one through /v1/download.
+const APP_POSTS_BATCH = 200          // posts per request (the contract's most)
+const APP_POSTS_TIMEOUT_MS = 10000   // the app writes its queue before it answers
+let appPostsGone = false
+
+/**
+ * Posts into the app's queue at once. Their download ids, in order (fewer
+ * when a later request failed: the rest weren't queued), or null when the
+ * app has no such route or took none.
+ * @param items   each card with the file the page already found, or null
+ */
+export async function appTakeMany(items: { link: HTMLAnchorElement, url: string | null }[]): Promise<number[] | null> {
+  if (appPostsGone || !items.length) return null
+  await appLogin()
+  const referer = `${location.origin}/`
+  const ids: number[] = []
+  for (let at = 0; at < items.length; at += APP_POSTS_BATCH) {
+    const posts: AppQueuedPost[] = items.slice(at, at + APP_POSTS_BATCH).map(({ link, url }) => (url ? { post: appPost(link, null), url, referer } : { post: appPost(link, null), referer }))
+    const r = await appCall('POST', 'v1/posts', { posts }, APP_POSTS_TIMEOUT_MS)
+    if (r.status === 404) {
+      appPostsGone = true
+      info('app server: the app has no /v1/posts (an older app); posts go one by one')
+      return ids.length ? ids : null
+    }
+    if (!r.ok) {
+      info(`app server: ${r.stage} ${r.error}; ${ids.length} of ${items.length} posts queued at once`)
+      return ids.length ? ids : null
+    }
+    const queued = (r.json as AppPostsQueued).ids
+    ids.push(...queued.slice(0, posts.length))
+    if (queued.length < posts.length) return ids   // the app took fewer: the rest go one by one
+  }
+  return ids
 }
 
 // Asks the app how a download goes until it (and its conversion) ends,
