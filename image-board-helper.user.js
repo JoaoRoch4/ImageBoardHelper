@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.7.0
+// @version      2.8.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.7.0'
+  const VERSION = '2.8.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -1121,14 +1121,14 @@
 
   // One request to the app: { ok, status, json } or { ok: false, stage, error },
   // where stage is 'token' (401) or 'app' (not answering, or its own error).
-  function appCall(method, route, body) {
+  function appCall(method, route, body, timeout = APP_TIMEOUT_MS) {
     return new Promise(resolve => {
       const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
       if (!GM_XHR) { down(); return }
       GM_xmlhttpRequest({
         method,
         url: `${APP_SERVER}/${route}`,
-        timeout: APP_TIMEOUT_MS,
+        timeout,
         headers: { Authorization: `Bearer ${appToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         data: body ? JSON.stringify(body) : undefined,
         onload: res => {
@@ -1259,6 +1259,49 @@
   async function appTake(link, fileUrl, page) {
     await appLogin()
     return queueInApp(link, fileUrl, false, `${SITE.split('.')[0]} ${postId(link)}`, page)
+  }
+
+  // ── A whole page at once (POST /v1/posts) ──
+  // The page download hands the app every post in one request, without
+  // reading their pages: the app finds each file and its tags itself
+  // (rule34's API with the key from /v1/login, else gallery-dl) and downloads
+  // them from its own queue, as many at once as it does (the user,
+  // 2026-12-16: "Seria melhor o app guardar todos os links e baixar por conta
+  // própria do que esperar um por um"). A file the page already found goes
+  // along, so the app needn't look for it. An older app answers 404: then,
+  // until the next load, the posts go one by one through /v1/download.
+  const APP_POSTS_BATCH = 200          // posts per request (the contract's most)
+  const APP_POSTS_TIMEOUT_MS = 10000   // the app writes its queue before it answers
+  let appPostsGone = false
+
+  /**
+   * Posts into the app's queue at once. Their download ids, in order (fewer
+   * when a later request failed: the rest weren't queued), or null when the
+   * app has no such route or took none.
+   * @param items   each card with the file the page already found, or null
+   */
+  async function appTakeMany(items) {
+    if (appPostsGone || !items.length) return null
+    await appLogin()
+    const referer = `${location.origin}/`
+    const ids = []
+    for (let at = 0; at < items.length; at += APP_POSTS_BATCH) {
+      const posts = items.slice(at, at + APP_POSTS_BATCH).map(({ link, url }) => (url ? { post: appPost(link, null), url, referer } : { post: appPost(link, null), referer }))
+      const r = await appCall('POST', 'v1/posts', { posts }, APP_POSTS_TIMEOUT_MS)
+      if (r.status === 404) {
+        appPostsGone = true
+        info('app server: the app has no /v1/posts (an older app); posts go one by one')
+        return ids.length ? ids : null
+      }
+      if (!r.ok) {
+        info(`app server: ${r.stage} ${r.error}; ${ids.length} of ${items.length} posts queued at once`)
+        return ids.length ? ids : null
+      }
+      const queued = (r.json).ids
+      ids.push(...queued.slice(0, posts.length))
+      if (queued.length < posts.length) return ids   // the app took fewer: the rest go one by one
+    }
+    return ids
   }
 
   // Asks the app how a download goes until it (and its conversion) ends,
@@ -1579,7 +1622,8 @@
   // a page is .zip files of up to PAGE_ZIP_MAX each (a prompt per part, not
   // per post: Firefox for Android asks to confirm every download).
 
-  const PAGE_PARALLEL = 2                    // posts fetched at once
+  const PAGE_PARALLEL = 2                    // posts fetched at once into the zip (Firefox holds them in memory)
+  const PAGE_PARALLEL_APP = 4                // posts sent at once to the app, one by one (an older app without /v1/posts)
   const PAGE_ZIP_MAX = 150 * 1024 * 1024     // a part is saved before it passes this (all of it sits in memory until then)
   const ZIP_LIFE_MS = 5 * 60 * 1000          // a part's blob: link lives this long, for its save prompt
   const CRC_SLICE = 4 * 1024 * 1024          // a file's CRC is read in slices this big, not all at once
@@ -1628,22 +1672,31 @@
   }
 
   /**
-   * The card's file and, when it was read, its post page. For Firefox the
-   * cache is enough; for the app the page is always read: its tags go along.
+   * The card's file and, when it was read, its post page: what the page
+   * already loaded first; for the app, then rule34's API (the app looks the
+   * tags up itself with the same key); the post page last, or for Firefox
+   * before the API.
    */
   // Where a card's file was found, for the log: what the page had already
   // loaded, the post page's Original image link, or rule34's API.
 
   async function cardFile(link, toApp) {
     const cached = cachedFile(link)
-    if (cached && !toApp) return { url: cached, page: null, from: 'cache' }
-    // The sidebar's "Original image" link: the exact file.
     const post = postId(link)
+    if (cached) return { url: cached, page: null, from: 'cache' }
+    // For the app, rule34's API before the post page: another host, so the
+    // site's 429s on its pages don't hold the posts back, and the app looks up
+    // the tags itself with the same key (2026-12-16: reading every page made
+    // a page download one post at a time).
+    if (toApp) {
+      const fromApi = await apiFile(post)
+      if (fromApi) return { url: fromApi, page: null, from: 'api' }
+    }
+    // The sidebar's "Original image" link: the exact file.
     const page = await postInfo(post)
     if (page && page.original) return { url: page.original, page, from: 'page' }
-    if (cached) return { url: cached, page, from: 'cache' }
     // Neither the page nor what the page found: rule34's API, with the key.
-    const fromApi = await apiFile(post)
+    const fromApi = toApp ? null : await apiFile(post)
     if (fromApi) info(`download: post ${post} — its page failed (${postFails.get(post) || 'no Original image link'}), the file from the API`)
     return { url: fromApi, page, from: fromApi ? 'api' : 'none' }
   }
@@ -1771,6 +1824,17 @@
     }
     info(`page download: ${cards.length} posts ${run.toApp ? 'to the app' : 'into zip files'}`)
     notice(t('pageStart')(cards.length))
+    if (run.toApp) {
+      // All at once, pages unread: the app finds the files and tags itself.
+      // What it didn't take (an older app: all) goes one by one below.
+      const ids = await appTakeMany(cards.map(link => ({ link, url: cachedFile(link) })))
+      if (ids) {
+        const taken = cards.splice(0, ids.length)
+        for (const link of taken) setPost(postId(link), 'done')
+        run.done += taken.length
+        info(`page download: ${taken.length} posts handed to the app at once in ${((Date.now() - run.start) / 1000).toFixed(1)} s (downloads ${ids[0]}…${ids[ids.length - 1]}); it finds the files and downloads them${cards.length ? `, ${cards.length} go one by one` : ''}`)
+      }
+    }
     const zip = { now: newPart() }
     const when = dosStamp(new Date())
     const next = async () => {
@@ -1797,7 +1861,7 @@
       showPageRun()
       return next()
     }
-    await Promise.all(Array.from({ length: PAGE_PARALLEL }, next))
+    await Promise.all(Array.from({ length: run.toApp ? PAGE_PARALLEL_APP : PAGE_PARALLEL }, next))
     if (!run.toApp) savePart(run, zip.now)
     pageRun = null
     showPageRun()
@@ -1812,7 +1876,7 @@
     const post = postId(link)
     const { url, page, from } = await cardFile(link, true)
     if (!url) throw noFile(post)
-    dbg(`page download: post ${post}, file from ${from}${page ? '' : ` (post page: ${postFails.get(post) || 'not read'})`}`)
+    dbg(`page download: post ${post}, file from ${from}${page ? ', tags from its page' : ''}`)
     if (await appTake(link, url, page) === null) throw new Error('the app did not take it')
   }
 

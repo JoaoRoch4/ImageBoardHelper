@@ -140,3 +140,24 @@ interface AppLogKept {
   ok: true
   kept: number
 }
+
+/** One post of a page download: the app finds what the script didn't send. */
+interface AppQueuedPost {
+  /** The post: its page, site and id (tags only when the script already had them). */
+  post: AppPost
+  /** The file's link, when the page had already found it; otherwise the app finds it (rule34's API with the key, else gallery-dl). */
+  url?: string
+  /** Sent as Referer while downloading. */
+  referer?: string
+}
+
+/** POST /v1/posts's body: a page's posts, queued at once, for the app to download on its own. At most 200. */
+interface AppPostsRequest {
+  posts: AppQueuedPost[]
+}
+
+/** POST /v1/posts's reply: 202, a download id per post in the same order (for GET /v1/download/<id>). */
+interface AppPostsQueued {
+  ok: true
+  ids: number[]
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.8.0
+
+- **⬇ Download this page** hands the app every post in one request
+  (`POST /v1/posts`, a new route of the contract, up to 200 a request),
+  without reading their pages: the app finds each file and its tags itself
+  (rule34's API with the key, else gallery-dl) and downloads them from its
+  own queue. A file the page already found goes along. An older app (404)
+  gets them one by one as before, until the next load
+- One by one, to the app, no post page is read any more when the file is
+  known: what the page already loaded, else rule34's API (another host, so
+  the site's 429s on its pages don't hold the posts back), the post page
+  last; the app looks the tags up itself. Four posts at a time, not two
+  (2026-12-16: the page download went one post at a time)
+
 ## 2.7.0
 
 - `appLog` (on; only with `appBridge`): the script's log goes to the app's
