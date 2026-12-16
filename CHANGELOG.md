@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.1
+
+- `appLog` is off by default: the script's log no longer goes to the app's
+  log until it is switched on in the panel (2026-12-16, as the app's own log
+  now starts off). Saved settings hold every option, so a script in use
+  turns it off once on this update; switched on again, it stays on
+
 ## 2.9.0
 
 - The page asks the app which of its posts it already has (`POST /v1/known`,

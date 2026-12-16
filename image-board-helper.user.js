@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.9.0
+// @version      2.9.1
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.9.0'
+  const VERSION = '2.9.1'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -162,7 +162,7 @@
     rotateLandscape: true,  // in the modal player's fullscreen, lock wide videos to landscape
     modalPreload:   true,   // in the modal, have the next post loaded before the swipe
     appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (127.0.0.1:8745, its token) when it answers: the site's fast host, progress here
-    appLog:         true,   // with appBridge: the script's log goes to the app's log too (POST /v1/log), every few seconds, warnings and errors at once
+    appLog:         false,  // off until switched on (the user, 2026-12-16: "deixa o log do app e do script desligado por padrao"); with appBridge: the script's log goes to the app's log too (POST /v1/log), every few seconds, warnings and errors at once
     playerButton:   true,   // ▶ Media Player, ⬇ App and ⚡ 1080p in a video post's ☰ menu: the video played, downloaded or converted by the user's QtMediaPlayer app
     copyLinkButton: true,   // 🔗 in the post's ☰ menu: copies the link to the post's own file (raw, not the sample)
     thumbDownload:  true,   // ⬇ in each thumbnail's bottom right: downloads the post's file without opening it (to the app when its server answers, otherwise Firefox); the panel's "Download this page" does every post on the page
@@ -185,13 +185,28 @@
   // site's localStorage (one did, on its reset) takes them along, and the
   // copy in Violentmonkey's storage brings them back (restoreCfg).
   const CFG_FOUND = (() => { try { return localStorage.getItem(CFG_KEY) !== null } catch (e) { return true } })()
-  const CFG = Object.assign({}, DEFAULTS, oldTheme(readJSON(CFG_KEY, {})))
+  const CFG = Object.assign({}, DEFAULTS, oldTheme(appLogOffOnce(readJSON(CFG_KEY, {}))))
 
   // Until 2.1.0 the theme was on or off (siteTheme): off is the site's own look now.
   function oldTheme(stored) {
     if (!stored || typeof stored !== 'object') return {}
     if (stored.siteTheme === false && stored.theme === undefined) stored.theme = 'site'
     delete stored.siteTheme
+    return stored
+  }
+
+  // 2.9.1 turns appLog off by default (the user, 2026-12-16: "deixa o log do
+  // app e do script desligado por padrao"), but every saved settings object
+  // holds every key, appLog: true included, so a new default alone changes
+  // nothing for a script already in use: it is turned off once here. The mark
+  // rides along in the settings (and their copies) from the next change on,
+  // so switching it on again later stays on.
+  function appLogOffOnce(stored) {
+    const saved = stored
+    if (saved && typeof saved === 'object' && saved.appLogOff !== true) {
+      saved.appLog = false
+      saved.appLogOff = true
+    }
     return stored
   }
 
