@@ -217,8 +217,7 @@ Não sugira estas de novo sem um motivo novo.
 O que dá para verificar sem o celular:
 
 ```bash
-npm install                      # uma vez: ESLint, TypeScript, Playwright
-npx playwright install firefox   # uma vez: o Firefox do Playwright (build arm64)
+python3 setup.py                 # uma vez: npm ci e o Firefox do Playwright (o que faltar)
 npm run build                    # gera image-board-helper.user.js a partir de src/
 npm run check                    # o gerado igual ao build, ESLint, tipos (tsc) e os testes das ferramentas
 npm run smoke                    # Firefox headless no safebooru, com o script injetado
