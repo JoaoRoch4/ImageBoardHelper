@@ -3,3 +3,6 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# maestro's state of the last build here (the maestro: maestro B).
+.maestro.yaml
