@@ -6,6 +6,7 @@
     "build": "node tools/build.mts",
     "check": "node tools/build.mts --check && node tools/check-i18n.js && eslint && node node_modules/typescript-native/bin/tsc -p . && node node_modules/typescript-native/bin/tsc -p tools && npm run -s test:tools",
     "lint": "eslint",
+    "deploy": "node tools/phone-mcp.mts deploy --skip-check",
     "typecheck": "node node_modules/typescript-native/bin/tsc -p . && node node_modules/typescript-native/bin/tsc -p tools",
     "smoke": "npm run -s build && node tools/smoke.js",
     "test:gif": "npm run -s build && node tools/gif-test.js",

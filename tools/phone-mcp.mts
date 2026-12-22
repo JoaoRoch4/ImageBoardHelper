@@ -1369,9 +1369,20 @@ async function handle(msg: RpcMessage) {
   }
 }
 
-readline.createInterface({ input: process.stdin }).on('line', line => {
-  if (!line.trim()) return
-  let msg: RpcMessage
-  try { msg = JSON.parse(line) } catch (e) { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); return }
-  handle(msg).catch(e => console.error(e))
-}).on('close', () => process.exit(0))
+// `node tools/phone-mcp.mts deploy [--confirm] [--skip-check] [--dry-run]`
+// (npm run deploy): the deploy tool from a terminal, its steps printed, exit
+// 1 when it failed. The maestro's build of this project runs it after npm run
+// check (the user, 2026-12-22: "Faz o maestro compilar o ts do ibh", "build,
+// check e deploy"). Anything else: the MCP server, on stdin.
+const [command, ...flags] = process.argv.slice(2)
+if (command === 'deploy') {
+  deploy({ confirm: flags.includes('--confirm'), skip_check: flags.includes('--skip-check'), dry_run: flags.includes('--dry-run') })
+    .then(out => { console.log(out); process.exit(0) }, (e: unknown) => { console.error(`deploy: ${errMessage(e)}`); process.exit(1) })
+} else {
+  readline.createInterface({ input: process.stdin }).on('line', line => {
+    if (!line.trim()) return
+    let msg: RpcMessage
+    try { msg = JSON.parse(line) } catch (e) { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); return }
+    handle(msg).catch(e => console.error(e))
+  }).on('close', () => process.exit(0))
+}
