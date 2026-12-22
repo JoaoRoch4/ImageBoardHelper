@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.9.1
+// @version      2.10.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.9.1'
+  const VERSION = '2.10.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -1334,7 +1334,19 @@
   // (POST /v1/cancel: "conserta o parar que não funciona"). An older app
   // answers 404: then neither is asked again until the next load.
   const APP_KNOWN_BATCH = 500   // posts or ids per request (the contract's most)
+  // Each post's file md5, when its card showed it (boardMd5): sent with its
+  // key, so the app knows the file kept under any post.
+  const postMd5s = new Map()
   let appKnownGone = false
+
+  /**
+   * Remembers a post's file md5 for the next /v1/known.
+   * @param post  the post's id on this site
+   * @param md5   the board's md5, or '' when the card didn't show it
+   */
+  function rememberMd5(post, md5) {
+    if (md5) postMd5s.set(post, md5)
+  }
   let appCancelGone = false
 
   /**
@@ -1346,7 +1358,10 @@
     if (appKnownGone || !appWanted() || !posts.length) return null
     const known = []
     for (let at = 0; at < posts.length; at += APP_KNOWN_BATCH) {
-      const keys = posts.slice(at, at + APP_KNOWN_BATCH).map(id => ({ site: location.host, id }))
+      const keys = posts.slice(at, at + APP_KNOWN_BATCH).map(id => {
+        const md5 = postMd5s.get(id)
+        return md5 ? { site: location.host, id, md5 } : { site: location.host, id }
+      })
       const r = await appCall('POST', 'v1/known', { posts: keys })
       if (r.status === 404) {
         appKnownGone = true
@@ -1507,6 +1522,25 @@
       appLogSending = false
       if (next) scheduleAppLog(next)
     }
+  }
+
+  // src/urls/board-md5.ts
+  // The board's md5 of a card's file, read off its thumbnail's name. rule34
+  // and gelbooru name their files by it (thumbnail_<md5>.jpg); safebooru's
+  // names have 40 digits and aren't the md5, so nothing is read there. The
+  // script sends it with POST /v1/known, so the app finds the file even kept
+  // under another post (the user, 2026-12-22: "quando o script identificar um
+  // post, faz ele mandar um ping pro app para ver se o MD5 já foi baixado").
+  // Imports nothing: tools/board-md5.test.mts loads it.
+
+  /**
+   * The md5, lowercase, or '' when the name isn't one.
+   * @param thumbUrl  a card's thumbnail or sample address
+   */
+  function boardMd5(thumbUrl) {
+    if (!thumbUrl) return ''
+    const m = thumbUrl.replace(/\?.*$/, '').match(/\/(?:thumbnail|sample)_([0-9a-f]{32})\.(?:jpe?g|png)$/i)
+    return m ? m[1].toLowerCase() : ''
   }
 
   // src/post/zip.ts
@@ -1726,7 +1760,7 @@
     const had = link.querySelector('.ibh-dl')
     const post = postId(link)
     if (!CFG.thumbDownload || post === '?') { had?.remove(); return }
-    askKnown(post)
+    askKnown(post, cardMd5(link))
     if (had) return
     if (getComputedStyle(link).position === 'static') link.style.position = 'relative'
     link.appendChild(el('span', { class: 'ibh-dl', 'data-ibh-ui': '', role: 'button', title: t('thumbDl'), text: '⬇' }))
@@ -1766,7 +1800,14 @@
   let knownQueue = []
   let knownTimer = 0
 
-  function askKnown(post) {
+  // The card's file md5 by its thumbnail's name ('' where the board's names
+  // aren't the md5).
+  function cardMd5(link) {
+    return boardMd5(cardPicture(link)?.src)
+  }
+
+  function askKnown(post, md5) {
+    rememberMd5(post, md5)
     if (askedKnown.has(post) || !appKnows()) return
     askedKnown.add(post)
     knownQueue.push(post)
@@ -2043,6 +2084,7 @@
     if (run.stop) return
     if (run.toApp) {
       // What the app already has, saved or on its way, isn't sent again.
+      for (const link of cards) rememberMd5(postId(link), cardMd5(link))
       const known = await appKnown(cards.map(link => postId(link)))
       if (run.stop) return
       if (known) {

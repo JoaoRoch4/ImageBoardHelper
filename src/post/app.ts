@@ -283,7 +283,19 @@ export async function appTakeMany(items: { link: HTMLAnchorElement, url: string 
 // (POST /v1/cancel: "conserta o parar que não funciona"). An older app
 // answers 404: then neither is asked again until the next load.
 const APP_KNOWN_BATCH = 500   // posts or ids per request (the contract's most)
+// Each post's file md5, when its card showed it (boardMd5): sent with its
+// key, so the app knows the file kept under any post.
+const postMd5s = new Map<string, string>()
 let appKnownGone = false
+
+/**
+ * Remembers a post's file md5 for the next /v1/known.
+ * @param post  the post's id on this site
+ * @param md5   the board's md5, or '' when the card didn't show it
+ */
+export function rememberMd5(post: string, md5: string) {
+  if (md5) postMd5s.set(post, md5)
+}
 let appCancelGone = false
 
 /**
@@ -295,7 +307,10 @@ export async function appKnown(posts: string[]): Promise<AppPostKnown[] | null> 
   if (appKnownGone || !appWanted() || !posts.length) return null
   const known: AppPostKnown[] = []
   for (let at = 0; at < posts.length; at += APP_KNOWN_BATCH) {
-    const keys: AppPostKey[] = posts.slice(at, at + APP_KNOWN_BATCH).map(id => ({ site: location.host, id }))
+    const keys: AppPostKey[] = posts.slice(at, at + APP_KNOWN_BATCH).map(id => {
+      const md5 = postMd5s.get(id)
+      return md5 ? { site: location.host, id, md5 } : { site: location.host, id }
+    })
     const r = await appCall('POST', 'v1/known', { posts: keys })
     if (r.status === 404) {
       appKnownGone = true

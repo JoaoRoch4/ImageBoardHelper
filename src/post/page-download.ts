@@ -13,6 +13,7 @@ import { CFG } from '../core/config'
 import { t } from '../core/i18n'
 import { dbg, describeError, info, warn } from '../core/log'
 import { thumbParts } from '../urls/hosts'
+import { boardMd5 } from '../urls/board-md5'
 import { cacheGet } from '../urls/url-cache'
 import { cardPicture } from '../thumbs/covers'
 import { SITE_LINK, asElement, siteLinks } from '../modal/modal'
@@ -20,7 +21,7 @@ import { knownOriginal, postId } from '../modal/media'
 import { postFails, postInfo, type PostPage } from './post'
 import { apiFile } from '../thumbs/marks'
 import { GM_XHR, downloadFile, fetchFile, fileName, notice, saveBlob, siteFile } from './download'
-import { appCancel, appKnown, appKnows, appTake, appTakeMany, appUp, appWanted, followAppDownload } from './app'
+import { appCancel, appKnown, appKnows, appTake, appTakeMany, appUp, appWanted, followAppDownload, rememberMd5 } from './app'
 import { crc32, dosStamp, type ZipEntry, zipDirectory, zipLocalHeader } from './zip'
 import { pageToast } from '../page/bulk'
 import { el } from '../panel/panel'
@@ -45,7 +46,7 @@ export function paintDlButton(link: HTMLElement) {
   const had = link.querySelector('.ibh-dl')
   const post = postId(link)
   if (!CFG.thumbDownload || post === '?') { had?.remove(); return }
-  askKnown(post)
+  askKnown(post, cardMd5(link))
   if (had) return
   if (getComputedStyle(link).position === 'static') link.style.position = 'relative'
   link.appendChild(el('span', { class: 'ibh-dl', 'data-ibh-ui': '', role: 'button', title: t('thumbDl'), text: '⬇' }))
@@ -85,7 +86,14 @@ const askedKnown = new Set<string>()
 let knownQueue: string[] = []
 let knownTimer = 0
 
-function askKnown(post: string) {
+// The card's file md5 by its thumbnail's name ('' where the board's names
+// aren't the md5).
+function cardMd5(link: HTMLElement): string {
+  return boardMd5(cardPicture(link)?.src)
+}
+
+function askKnown(post: string, md5: string) {
+  rememberMd5(post, md5)
   if (askedKnown.has(post) || !appKnows()) return
   askedKnown.add(post)
   knownQueue.push(post)
@@ -368,6 +376,7 @@ export async function downloadPage() {
   if (run.stop) return
   if (run.toApp) {
     // What the app already has, saved or on its way, isn't sent again.
+    for (const link of cards) rememberMd5(postId(link), cardMd5(link))
     const known = await appKnown(cards.map(link => postId(link)))
     if (run.stop) return
     if (known) {

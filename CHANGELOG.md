@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.10.0
+
+- The page also sends each card's file md5 with `POST /v1/known` (read off
+  the thumbnail's name on rule34 and gelbooru, whose files are named by it;
+  not on safebooru, whose names aren't the md5): the app answers `saved` for
+  a file it keeps under any post, so the card shows ✓ and a page download
+  skips it (2026-12-22, against downloads repeated in the app). Needs the
+  app's 0.1.78; an older app ignores the field
+
 ## 2.9.1
 
 - `appLog` is off by default: the script's log no longer goes to the app's
