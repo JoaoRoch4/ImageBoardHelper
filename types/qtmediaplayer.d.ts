@@ -166,6 +166,12 @@ interface AppPostsQueued {
 interface AppPostKey {
   site: string
   id: string
+  /**
+   * The file's md5 (32 hex digits), when the script knows it (a Gelbooru
+   * board's thumbnail is named after it): 'saved' for a file the app has
+   * under any post. Since 2026-12-22.
+   */
+  md5?: string
 }
 
 /** POST /v1/known's body: the posts on a page, at most 500. */
