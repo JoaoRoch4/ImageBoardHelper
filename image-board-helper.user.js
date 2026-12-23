@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Image Board Helper
 // @namespace    joao.imageboardhelper
-// @version      2.10.0
+// @version      2.11.0
 // @description  For the phone, on Gelbooru boards (rule34.xxx, gelbooru.com and others): an in-page post viewer, sharp feed with columns, real video covers and scene previews, inline GIFs, favorites search, autopager, Watch later, downloads, and memory care
 // @author       João
 // @icon         https://raw.githubusercontent.com/JoaoRoch4/ImageBoardHelper/105fa38fc20327b5a6b067538c0cc880d2cdf196/src/logo.png
@@ -74,7 +74,7 @@
   "use strict";
 
   // src/core/site.ts
-  const VERSION = '2.10.0'
+  const VERSION = '2.11.0'
   const SITE = location.hostname.replace(/^www\./, '')
 
   // The site's thumbnail list. Gelbooru 0.2 sites (rule34, safebooru, xbooru)
@@ -161,7 +161,7 @@
     videoModal:     true,   // open posts from site pages in an overlay: video, GIF, image (needs reload)
     rotateLandscape: true,  // in the modal player's fullscreen, lock wide videos to landscape
     modalPreload:   true,   // in the modal, have the next post loaded before the swipe
-    appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (127.0.0.1:8745, its token) when it answers: the site's fast host, progress here
+    appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (at the address it shows) when it answers: the site's fast host, progress here
     appLog:         false,  // off until switched on (the user, 2026-12-16: "deixa o log do app e do script desligado por padrao"); with appBridge: the script's log goes to the app's log too (POST /v1/log), every few seconds, warnings and errors at once
     playerButton:   true,   // ▶ Media Player, ⬇ App and ⚡ 1080p in a video post's ☰ menu: the video played, downloaded or converted by the user's QtMediaPlayer app
     copyLinkButton: true,   // 🔗 in the post's ☰ menu: copies the link to the post's own file (raw, not the sample)
@@ -268,8 +268,8 @@
       tCopyBtn: 'Copy-link button in the post menu', copyLink: '🔗 Copy link', linkCopied: 'Link to the raw file copied', copyFailed: 'Could not copy the link',
       tPlayerBtn: 'Media Player buttons (▶ play, ⬇ download, ⚡ convert) in the post menu', appDlBtn: '⬇ App', appReduceBtn: '⚡ 1080p',
       bigVideo: 'Past this phone’s hardware decoder: ☰ → ⚡ 1080p converts it in the app',
-      tAppLog: 'Send this log to the app', tAppBridge: 'Talk to the app directly (its server)', appToken: 'App token', appOk: 'App connected', appDown: 'App not answering (open it)',
-      appBadToken: 'Wrong token', appNoStore: 'Needs Violentmonkey storage', appQueued: 'Downloading in the app',
+      tAppLog: 'Send this log to the app', tAppBridge: 'Talk to the app directly (its server)', appAddress: 'App address', appAddressHint: '127.x.y.z:port, from the app’s settings', appOk: 'App connected', appDown: 'App not answering (open it)',
+      appBadAddress: 'Wrong address: copy it from the app’s settings', appNoStore: 'Needs Violentmonkey storage', appQueued: 'Downloading in the app',
       appReduceQueued: 'Downloading in the app, to convert', appSaved: 'Saved by the app', appFailed: 'The app’s download failed',
       appConverting: 'Converting in the app', appConverted: 'Converted by the app', appFits: 'Saved: it plays as it is',
       tRedoBtn: 'Redo-thumbnails shortcut button', navRedo: 'Free memory, then redo thumbnails', tDoubleTap: 'Double tap a thumbnail: favorite + upvote', tDoubleTapLike: 'Thumbnail like', likeHeart: 'With the ❤️ animation', likeQuiet: 'Quiet (no animation)',
@@ -363,8 +363,8 @@
       tCopyBtn: 'Botão de copiar link no menu do post', copyLink: '🔗 Copiar link', linkCopied: 'Link do arquivo raw copiado', copyFailed: 'Não deu para copiar o link',
       tPlayerBtn: 'Botões do Media Player (▶ tocar, ⬇ baixar, ⚡ converter) no menu do post', appDlBtn: '⬇ App', appReduceBtn: '⚡ 1080p',
       bigVideo: 'Grande demais para o decodificador do celular: ☰ → ⚡ 1080p converte no app',
-      tAppLog: 'Mandar este log ao app', tAppBridge: 'Falar direto com o app (servidor dele)', appToken: 'Token do app', appOk: 'App conectado', appDown: 'App sem resposta (abra o app)',
-      appBadToken: 'Token errado', appNoStore: 'Precisa do armazenamento do Violentmonkey', appQueued: 'Baixando no app',
+      tAppLog: 'Mandar este log ao app', tAppBridge: 'Falar direto com o app (servidor dele)', appAddress: 'Endereço do app', appAddressHint: '127.x.y.z:porta, das configurações do app', appOk: 'App conectado', appDown: 'App sem resposta (abra o app)',
+      appBadAddress: 'Endereço errado: copie das configurações do app', appNoStore: 'Precisa do armazenamento do Violentmonkey', appQueued: 'Baixando no app',
       appReduceQueued: 'Baixando no app, para converter', appSaved: 'Salvo pelo app', appFailed: 'O download do app falhou',
       appConverting: 'Convertendo no app', appConverted: 'Convertido pelo app', appFits: 'Salvo: toca como está',
       tRedoBtn: 'Botão de atalho para refazer as miniaturas', navRedo: 'Limpar a memória e refazer as miniaturas', tDoubleTap: 'Toque duplo na miniatura: favoritar + votar', tDoubleTapLike: 'Curtida na miniatura', likeHeart: 'Com a animação do ❤️', likeQuiet: 'Discreta (sem animação)',
@@ -1033,7 +1033,7 @@
 
   // src/core/redact.ts
   // What must never leave the script in a log line (the app's log, appLog):
-  // the app's token, the page's cookies, rule34's API key and user id. The
+  // the app's address, the page's cookies, rule34's API key and user id. The
   // log isn't meant to hold any of them; this is the guard in case a line
   // ever quotes one (a URL with the key, a request's headers). Imports
   // nothing: tools/redact.test.mts loads it as it is.
@@ -1043,7 +1043,7 @@
 
   /**
    * The line with every secret replaced by "…".
-   * @param secrets   values known only at run time (the token, the cookies' values)
+   * @param secrets   values known only at run time (the app's address, the cookies' values)
    */
   function redact(text, secrets) {
     let out = text
@@ -1060,6 +1060,24 @@
   /** The values of a cookie header ("a=1; b=2"), for redact()'s secrets. */
   function cookieValues(cookie) {
     return cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim()).filter(Boolean)
+  }
+
+  // src/post/app-address.ts
+  // Where the app's server is, as the user types it (the app draws it and
+  // shows it: 127.x.y.z:port). Imports nothing: tools/app-address.test.mts
+  // loads it as it is.
+
+  /**
+   * text as the app writes it, "127.4.52.9:41234", or "" when it isn't an
+   * address of the phone's own with a port. The phone's keyboard may put
+   * spaces around, or one in place of the colon.
+   */
+  function parseAppAddress(text) {
+    const m = /^\s*(?:https?:\/\/)?(127(?:\.\d{1,3}){3})\s*[:\s]\s*(\d{1,5})\/?\s*$/i.exec(text)
+    if (!m) return ''
+    const host = m[1].split('.').map(Number)
+    const port = Number(m[2])
+    return host.every(n => n <= 255) && port > 0 && port <= 65535 ? `${host.join('.')}:${port}` : ''
   }
 
   // src/post/app.ts
@@ -1122,40 +1140,44 @@
   }
 
   // ── The app's server (appBridge) ──
-  // ⬇ App and ⚡ 1080p through the app's own HTTP server on 127.0.0.1, the
+  // ⬇ App and ⚡ 1080p through the app's own HTTP server on the phone, the
   // contract in types/qtmediaplayer.d.ts: the download takes the file from
   // the site's fast host with the site as Referer, which an intent can't
   // send, and its progress shows here. Off by default: the script needs
   // nothing outside the site. Android freezes the app in the background, so
-  // the timeout is short and the intent link stays behind it. The token is
-  // kept with GM_setValue only: storeGet/storeSet fall back to the site's
-  // IndexedDB, and IBH_CFG has copies in the site's storage, all readable by
-  // the site's scripts.
-  const APP_SERVER = 'http://127.0.0.1:8745'
+  // the timeout is short and the intent link stays behind it. The app draws
+  // the server's address, 127.x.y.z:port, and the user types it here (since
+  // 2.11.0; a fixed port and a token before). It is the secret too, sent back
+  // as the bearer, so it is kept with GM_setValue only: storeGet/storeSet fall
+  // back to the site's IndexedDB, and IBH_CFG has copies in the site's
+  // storage, all readable by the site's scripts.
   const APP_TIMEOUT_MS = 1500
   const APP_POLL_MS = 2000
   const APP_POLL_MISSES = 30   // a minute without an answer ends the following
-  const appToken = () => (GM_STORE ? String(GM_getValue('appToken', '') || '') : '')
-  // The user wants downloads to go through the app's server: on, with a token.
-  const appWanted = () => !!CFG.appBridge && !!appToken()
-  function setAppToken(value) { if (GM_STORE) GM_setValue('appToken', String(value).trim()) }
+  const appAddress = () => (GM_STORE ? parseAppAddress(String(GM_getValue('appAddress', '') || '')) : '')
+  // The user wants downloads to go through the app's server: on, with an address.
+  const appWanted = () => !!CFG.appBridge && !!appAddress()
+  function setAppAddress(value) { if (GM_STORE) GM_setValue('appAddress', parseAppAddress(value) || value.trim()) }
 
   // One request to the app: { ok, status, json } or { ok: false, stage, error },
-  // where stage is 'token' (401) or 'app' (not answering, or its own error).
+  // where stage is 'address' (none, or refused: 401) or 'app' (not answering, or
+  // its own error).
   function appCall(method, route, body, timeout = APP_TIMEOUT_MS) {
     return new Promise(resolve => {
       const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
       if (!GM_XHR) { down(); return }
+      const address = appAddress()
+      if (!address) { resolve({ ok: false, status: 0, json: null, stage: 'address', error: 'no address' }); return }
       GM_xmlhttpRequest({
         method,
-        url: `${APP_SERVER}/${route}`,
+        url: `http://${address}/${route}`,
         timeout,
-        headers: { Authorization: `Bearer ${appToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Authorization: `Bearer ${address}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         data: body ? JSON.stringify(body) : undefined,
         onload: res => {
           let json = null
           try { json = JSON.parse(res.responseText) } catch (e) { /* not JSON */ }
-          if (res.status === 401) resolve({ ok: false, status: 401, json, stage: 'token', error: 'wrong token' })
+          if (res.status === 401) resolve({ ok: false, status: 401, json, stage: 'address', error: 'wrong address' })
           else if (res.status >= 200 && res.status < 300 && json && json.ok) resolve({ ok: true, status: res.status, json })
           else resolve({ ok: false, status: res.status, json, stage: 'app', error: (json && json.error) || `HTTP ${res.status}` })
         },
@@ -1165,17 +1187,17 @@
     })
   }
 
-  // The panel's token field and the app's status (asked each time the panel
+  // The panel's address field and the app's status (asked each time the panel
   // is built or opened).
   let appStatusRow = null
   function appControls() {
-    const field = el('input', { class: 'apptoken', type: 'password', autocomplete: 'off', placeholder: t(GM_STORE ? 'appToken' : 'appNoStore') })
+    const field = el('input', { class: 'apptoken', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t(GM_STORE ? 'appAddressHint' : 'appNoStore') })
     field.disabled = !GM_STORE
-    field.value = appToken()
-    field.addEventListener('change', () => { setAppToken(field.value); refreshAppStatus() })
+    field.value = GM_STORE ? String(GM_getValue('appAddress', '') || '') : ''
+    field.addEventListener('change', () => { setAppAddress(field.value); field.value = appAddress() || field.value; refreshAppStatus() })
     appStatusRow = el('div', { class: 'lbl appstatus', text: '…' })
     refreshAppStatus()
-    return el('div', { class: 'lang' }, [el('div', { class: 'lbl', text: t('appToken') }), field, appStatusRow])
+    return el('div', { class: 'lang' }, [el('div', { class: 'lbl', text: t('appAddress') }), field, appStatusRow])
   }
 
   async function refreshAppStatus() {
@@ -1184,7 +1206,7 @@
     if (!GM_STORE) { row.textContent = t('appNoStore'); return }
     const r = await appCall('GET', 'v1/status')
     const status = (r.ok ? r.json : null)
-    row.textContent = status ? `${t('appOk')} · ${status.version}` : t(r.stage === 'token' ? 'appBadToken' : 'appDown')
+    row.textContent = status ? `${t('appOk')} · ${status.version}` : t(r.stage === 'address' ? 'appBadAddress' : 'appDown')
     if (status) dbg(`app server: ${status.app} ${status.version}, api ${status.api}`)
     else if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
     if (status) appLogin()
@@ -1196,7 +1218,7 @@
   // the app's gallery-dl and its tags' API then work without the page.
   let loginSent = false
   async function appLogin() {
-    if (loginSent || !CFG.appBridge || !appToken() || SITE !== 'rule34.xxx') return
+    if (loginSent || !CFG.appBridge || !appAddress() || SITE !== 'rule34.xxx') return
     const body = { site: SITE }
     const key = apiKey()
     if (key) body.apiKey = key
@@ -1493,7 +1515,7 @@
 
   // A line as the app gets it: the secrets out.
   function appLogLine(entry) {
-    const secrets = [appToken(), apiKey(), ...cookieValues(document.cookie)]
+    const secrets = [appAddress(), apiKey(), ...cookieValues(document.cookie)]
     return { time: entry.t, level: entry.level, text: redact(entry.msg, secrets) }
   }
 

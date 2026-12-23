@@ -54,7 +54,7 @@ const DEFAULTS = {
   videoModal:     true,   // open posts from site pages in an overlay: video, GIF, image (needs reload)
   rotateLandscape: true,  // in the modal player's fullscreen, lock wide videos to landscape
   modalPreload:   true,   // in the modal, have the next post loaded before the swipe
-  appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (127.0.0.1:8745, its token) when it answers: the site's fast host, progress here
+  appBridge:      false,  // ⬇ App and ⚡ 1080p through the app's own server (at the address it shows) when it answers: the site's fast host, progress here
   appLog:         false,  // off until switched on (the user, 2026-12-16: "deixa o log do app e do script desligado por padrao"); with appBridge: the script's log goes to the app's log too (POST /v1/log), every few seconds, warnings and errors at once
   playerButton:   true,   // ▶ Media Player, ⬇ App and ⚡ 1080p in a video post's ☰ menu: the video played, downloaded or converted by the user's QtMediaPlayer app
   copyLinkButton: true,   // 🔗 in the post's ☰ menu: copies the link to the post's own file (raw, not the sample)

@@ -7,7 +7,7 @@ Desde a 1.14.0 o Image Board Helper manda vídeos para o app do próprio usuári
 O Image Board Helper é **JavaScript num arquivo só, rodando no Firefox pelo Violentmonkey**, dentro da página do booru. Não tem build, não tem processo próprio, não roda comando, não lê arquivo do celular, não fala com o adb. Tudo o que ele faz com o app passa pelo que uma página consegue fazer:
 
 - **Abrir um link de intent** (`intent://…#Intent;…;end`), que o Firefox entrega ao Android. Só vale dentro de um toque do usuário (ativação), senão o bloqueador de pop-ups barra, e o Firefox só abre intents BROWSABLE. O script não sabe se o app está instalado nem se o intent deu certo.
-- **`GM_xmlhttpRequest` para `127.0.0.1:8745`** (`appBridge`), coberto pelo `@connect *`. É o único jeito de ler uma resposta do app. Se o app estiver fechado ou congelado pelo Android, a porta não responde, e o script cai no intent; ele não tem como abrir o app nem ligar o servidor sozinho.
+- **`GM_xmlhttpRequest` para o endereço do servidor do app** (`127.x.y.z:porta`, digitado no painel; `appBridge`), coberto pelo `@connect *`. É o único jeito de ler uma resposta do app. Se o app estiver fechado ou congelado pelo Android, a porta não responde, e o script cai no intent; ele não tem como abrir o app nem ligar o servidor sozinho.
 
 Compilar, assinar e instalar o app, cuidar do Termux e do adb, tudo o que vem abaixo, é trabalho das sessões do Claude no container, com as ferramentas do repositório do app. Nada disso entra no `image-board-helper.user.js`. As ferramentas de `tools/` daqui (o `ffrdp`, o phone MCP, o smoke) também são de desenvolvimento, para testar o script; o script nunca as importa.
 

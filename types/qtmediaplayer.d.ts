@@ -1,18 +1,21 @@
 // The contract between this script and the user's QtMediaPlayer app
-// (JoaoRoch4/qtmobilemedia): a small HTTP server the app keeps on
-// http://127.0.0.1:8745 while it runs (appBridge). The app's side follows
-// these shapes; CLAUDE.md here and there describe the rules around them.
+// (JoaoRoch4/OwlView): a small HTTP server the app keeps on the phone's own
+// network while it runs (appBridge). The app's side follows these shapes;
+// CLAUDE.md here and there describe the rules around them.
 //
-// - Every request carries `Authorization: Bearer <token>` (the token the
-//   app shows in its settings; never in the URL). Without it, or wrong: 401.
+// - The app draws the server's address, 127.x.y.z:port, and shows it in its
+//   settings; the user types it into the panel. There is no fixed port and
+//   no other token (until 2026-12-23: 127.0.0.1:8745 and a token).
+// - The address is the secret too: every request carries
+//   `Authorization: Bearer <address>`. Without it, or wrong: 401.
 // - Bodies are JSON (`Content-Type: application/json`), and so are replies,
 //   which always have `ok`. No CORS headers and OPTIONS is refused, so a
-//   page can't read a reply; the bearer token is what keeps other pages out.
+//   page can't read a reply; the bearer address is what keeps other pages out.
 // - The app answers only while Android lets it run: in the background
 //   without a foreground service it is frozen and the port doesn't answer,
 //   so a short timeout and the intent link are the client's fallback.
 
-/** Every reply that isn't a success: 400 (bad body), 401 (token), 404 (no such route or id), 405, 500. */
+/** Every reply that isn't a success: 400 (bad body), 401 (address), 404 (no such route or id), 405, 500. */
 interface AppError {
   ok: false
   /** What went wrong, in English, for the log. */

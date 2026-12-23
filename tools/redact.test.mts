@@ -26,12 +26,12 @@ test('a cookie header and a bearer token', () => {
   assert.equal(out, 'headers: Cookie: pass_hash=…; cf_clearance=… Authorization: Bearer …')
 })
 
-test('the app token and the cookies by value, wherever they appear', () => {
-  const token = 'Q7wK2mPz'
+test('the app address and the cookies by value, wherever they appear', () => {
+  const address = '127.4.52.9:41234'
   const cookie = `pass_hash=deadbeefcafe0001; theme=dark; session=S3ss10nValue99`
-  const secrets = [token, ...cookieValues(cookie)]
-  const out = redact(`token ${token}, session S3ss10nValue99, hash deadbeefcafe0001, theme dark`, secrets)
-  assert.equal(out, 'token …, session …, hash …, theme dark')
+  const secrets = [address, ...cookieValues(cookie)]
+  const out = redact(`app ${address}, session S3ss10nValue99, hash deadbeefcafe0001, theme dark`, secrets)
+  assert.equal(out, 'app …, session …, hash …, theme dark')
 })
 
 test('short values and plain lines stay as they are', () => {

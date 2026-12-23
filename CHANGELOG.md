@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.11.0
+
+- `appBridge` takes the app's address, `127.x.y.z:port`, in place of the
+  token (2026-12-23): the app (OwlView 0.1.132) draws where its server is and
+  shows it in its settings, with no fixed port in either code. The address is
+  the secret too, sent back as the bearer, so the panel has one thing to
+  type; a space for the colon, or `http://` before it, is taken. **Update the
+  app and the script together**, and type the address once: the old token and
+  port 8745 answer nothing any more
+
 ## 2.10.0
 
 - The page also sends each card's file md5 with `POST /v1/known` (read off
