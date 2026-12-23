@@ -11,6 +11,7 @@ import { postInfo, type PostPage } from './post'
 import { el } from '../panel/panel'
 import { apiKey } from '../thumbs/marks'
 import { cookieValues, redact } from '../core/redact'
+import { parseAppAddress } from './app-address'
 
 // The app buttons hand the user's own QtMediaPlayer app
 // (com.example.qtmediaplayer) the video's link, as an intent link to the
@@ -71,40 +72,43 @@ export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
 }
 
 // ── The app's server (appBridge) ──
-// ⬇ App and ⚡ 1080p through the app's own HTTP server on 127.0.0.1, the
+// ⬇ App and ⚡ 1080p through the app's own HTTP server on the phone, the
 // contract in types/qtmediaplayer.d.ts: the download takes the file from
 // the site's fast host with the site as Referer, which an intent can't
 // send, and its progress shows here. Off by default: the script needs
 // nothing outside the site. Android freezes the app in the background, so
-// the timeout is short and the intent link stays behind it. The token is
-// kept with GM_setValue only: storeGet/storeSet fall back to the site's
-// IndexedDB, and IBH_CFG has copies in the site's storage, all readable by
-// the site's scripts.
-const APP_SERVER = 'http://127.0.0.1:8745'
+// the timeout is short and the intent link stays behind it. The app draws
+// the server's address, 127.x.y.z:port, and the user types it here (since
+// 2.11.0; a fixed port and a token before). It is the secret too, sent back
+// as the bearer, so it is kept with GM_setValue only: storeGet/storeSet fall
+// back to the site's IndexedDB, and IBH_CFG has copies in the site's
+// storage, all readable by the site's scripts.
 const APP_TIMEOUT_MS = 1500
 const APP_POLL_MS = 2000
 const APP_POLL_MISSES = 30   // a minute without an answer ends the following
-const appToken = () => (GM_STORE ? String(GM_getValue('appToken', '') || '') : '')
-// The user wants downloads to go through the app's server: on, with a token.
-export const appWanted = () => !!CFG.appBridge && !!appToken()
-function setAppToken(value: string) { if (GM_STORE) GM_setValue('appToken', String(value).trim()) }
+const appAddress = () => (GM_STORE ? parseAppAddress(String(GM_getValue('appAddress', '') || '')) : '')
+// The user wants downloads to go through the app's server: on, with an address.
+export const appWanted = () => !!CFG.appBridge && !!appAddress()
+function setAppAddress(value: string) { if (GM_STORE) GM_setValue('appAddress', parseAppAddress(value) || value.trim()) }
 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
-// where stage is 'token' (401) or 'app' (not answering, or its own error).
-function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest | AppKnownRequest | AppCancelRequest, timeout = APP_TIMEOUT_MS): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
+// where stage is 'address' (none, or refused: 401) or 'app' (not answering, or
+// its own error).
+export function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest | AppKnownRequest | AppCancelRequest, timeout = APP_TIMEOUT_MS, address = appAddress()): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
   return new Promise(resolve => {
     const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
     if (!GM_XHR) { down(); return }
+    if (!address) { resolve({ ok: false, status: 0, json: null, stage: 'address', error: 'no address' }); return }
     GM_xmlhttpRequest({
       method,
-      url: `${APP_SERVER}/${route}`,
+      url: `http://${address}/${route}`,
       timeout,
-      headers: { Authorization: `Bearer ${appToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${address}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       data: body ? JSON.stringify(body) : undefined,
       onload: res => {
         let json = null
         try { json = JSON.parse(res.responseText) } catch (e) { /* not JSON */ }
-        if (res.status === 401) resolve({ ok: false, status: 401, json, stage: 'token', error: 'wrong token' })
+        if (res.status === 401) resolve({ ok: false, status: 401, json, stage: 'address', error: 'wrong address' })
         else if (res.status >= 200 && res.status < 300 && json && json.ok) resolve({ ok: true, status: res.status, json })
         else resolve({ ok: false, status: res.status, json, stage: 'app', error: (json && json.error) || `HTTP ${res.status}` })
       },
@@ -114,17 +118,17 @@ function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadReques
   })
 }
 
-// The panel's token field and the app's status (asked each time the panel
+// The panel's address field and the app's status (asked each time the panel
 // is built or opened).
 let appStatusRow: HTMLDivElement | null = null
 export function appControls() {
-  const field = el('input', { class: 'apptoken', type: 'password', autocomplete: 'off', placeholder: t(GM_STORE ? 'appToken' : 'appNoStore') })
+  const field = el('input', { class: 'apptoken', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t(GM_STORE ? 'appAddressHint' : 'appNoStore') })
   field.disabled = !GM_STORE
-  field.value = appToken()
-  field.addEventListener('change', () => { setAppToken(field.value); refreshAppStatus() })
+  field.value = GM_STORE ? String(GM_getValue('appAddress', '') || '') : ''
+  field.addEventListener('change', () => { setAppAddress(field.value); field.value = appAddress() || field.value; refreshAppStatus() })
   appStatusRow = el('div', { class: 'lbl appstatus', text: '…' })
   refreshAppStatus()
-  return el('div', { class: 'lang' }, [el('div', { class: 'lbl', text: t('appToken') }), field, appStatusRow])
+  return el('div', { class: 'lang' }, [el('div', { class: 'lbl', text: t('appAddress') }), field, appStatusRow])
 }
 
 export async function refreshAppStatus() {
@@ -133,7 +137,7 @@ export async function refreshAppStatus() {
   if (!GM_STORE) { row.textContent = t('appNoStore'); return }
   const r = await appCall('GET', 'v1/status')
   const status = (r.ok ? r.json : null) as AppStatus
-  row.textContent = status ? `${t('appOk')} · ${status.version}` : t(r.stage === 'token' ? 'appBadToken' : 'appDown')
+  row.textContent = status ? `${t('appOk')} · ${status.version}` : t(r.stage === 'address' ? 'appBadAddress' : 'appDown')
   if (status) dbg(`app server: ${status.app} ${status.version}, api ${status.api}`)
   else if (!r.ok) info(`app server: ${r.stage} ${r.error}`)
   if (status) appLogin()
@@ -145,7 +149,7 @@ export async function refreshAppStatus() {
 // the app's gallery-dl and its tags' API then work without the page.
 let loginSent = false
 export async function appLogin() {
-  if (loginSent || !CFG.appBridge || !appToken() || SITE !== 'rule34.xxx') return
+  if (loginSent || !CFG.appBridge || !appAddress() || SITE !== 'rule34.xxx') return
   const body: AppLoginRequest = { site: SITE }
   const key = apiKey()
   if (key) body.apiKey = key
@@ -442,7 +446,7 @@ function noteAppLog(ok: boolean, why = '') {
 
 // A line as the app gets it: the secrets out.
 function appLogLine(entry: LogEntry): AppLogLine {
-  const secrets = [appToken(), apiKey(), ...cookieValues(document.cookie)]
+  const secrets = [appAddress(), apiKey(), ...cookieValues(document.cookie)]
   return { time: entry.t, level: entry.level, text: redact(entry.msg, secrets) }
 }
 

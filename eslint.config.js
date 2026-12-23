@@ -46,7 +46,7 @@ module.exports = [
   },
   {
     // Its page.evaluate callbacks run in the browser.
-    files: ['tools/smoke.js', 'tools/gif-test.js', 'tools/fav-test.js', 'tools/url-test.js'],
+    files: ['tools/smoke.js', 'tools/gif-test.js', 'tools/fav-test.js', 'tools/url-test.js', 'tools/connect-test.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
 ]

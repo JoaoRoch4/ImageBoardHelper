@@ -396,32 +396,32 @@ const logLine = (page, re, timeout = 15000) => page.waitForFunction(
       check('OR groups', tags === '( red_eyes ~ blue_eyes ) ( smile ~ blush ) -animated -video -gif sort:score' && back === 'red_eyes blue_eyes || smile blush', `tags=${tags}; read back "${back}"`)
     }
 
-    // The app's token (appBridge): typed in the panel, kept with GM_setValue only, never in the site's storage.
-    const panelToken = async (pg, value) => pg.evaluate(async value => {
+    // The app's address (appBridge): typed in the panel, kept with GM_setValue only, never in the site's storage.
+    const panelAddress = async (pg, value) => pg.evaluate(async value => {
       const panelRoot = () => [...document.querySelectorAll('*')].map(e => e.shadowRoot).find(r => r && r.querySelector('.panel'))
       const label = [...panelRoot().querySelectorAll('label.tog')].find(l => l.textContent.startsWith('Talk to the app directly'))
       if (!label) return { error: 'no app server switch in the panel' }
       if (!label.querySelector('input').checked) label.querySelector('input').click()
       await new Promise(r => setTimeout(r, 300))
       const field = panelRoot().querySelector('input.apptoken')   // the switch rebuilt the panel: a new shadow root
-      if (!field) return { error: 'no token field' }
+      if (!field) return { error: 'no address field' }
       if (!field.disabled) { field.value = value; field.dispatchEvent(new Event('change')) }
       return { disabled: field.disabled, placeholder: field.placeholder, type: field.type }
     }, value)
-    const tokenField = await panelToken(page, 'abc123')
+    const addressField = await panelAddress(page, '127.4.52.9:41234')
     const kept = await page.evaluate(() => ({
-      gm: window.GM_getValue('appToken', null),
-      site: Object.keys(localStorage).some(k => String(localStorage.getItem(k)).includes('abc123')),
+      gm: window.GM_getValue('appAddress', null),
+      site: Object.keys(localStorage).some(k => String(localStorage.getItem(k)).includes('127.4.52.9:41234')),
     }))
-    check('token kept in GM only', !tokenField.error && tokenField.type === 'password' && kept.gm === 'abc123' && !kept.site, JSON.stringify({ ...tokenField, ...kept }))
+    check('address kept in GM only', !addressField.error && addressField.type === 'text' && kept.gm === '127.4.52.9:41234' && !kept.site, JSON.stringify({ ...addressField, ...kept }))
     // Without Violentmonkey's storage the field is off: nothing is kept anywhere.
     const bare = await browser.newContext({ viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, hasTouch: true })
     await bare.addInitScript({ content: INJECT.replace('window.GM_setValue = (k, v) => { store.set(k, JSON.stringify(v)) }', '') })
     const page2 = await bare.newPage()
     await page2.goto(START, { waitUntil: 'domcontentloaded', timeout: 60000 })
     await page2.waitForFunction(() => !!window.__ibh, null, { timeout: 30000 })
-    const off = await panelToken(page2, 'xyz789')
-    check('no GM storage: no token kept', !off.error && off.disabled && off.placeholder === 'Needs Violentmonkey storage', JSON.stringify(off))
+    const off = await panelAddress(page2, '127.1.2.3:12345')
+    check('no GM storage: no address kept', !off.error && off.disabled && off.placeholder === 'Needs Violentmonkey storage', JSON.stringify(off))
     await bare.close()
   } catch (e) {
     // A step that throws stops the run: a failure, not a pass.

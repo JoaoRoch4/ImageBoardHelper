@@ -1,5 +1,5 @@
 // What must never leave the script in a log line (the app's log, appLog):
-// the app's token, the page's cookies, rule34's API key and user id. The
+// the app's address, the page's cookies, rule34's API key and user id. The
 // log isn't meant to hold any of them; this is the guard in case a line
 // ever quotes one (a URL with the key, a request's headers). Imports
 // nothing: tools/redact.test.mts loads it as it is.
@@ -9,7 +9,7 @@ const SECRET_MIN = 8
 
 /**
  * The line with every secret replaced by "…".
- * @param secrets   values known only at run time (the token, the cookies' values)
+ * @param secrets   values known only at run time (the app's address, the cookies' values)
  */
 export function redact(text: string, secrets: readonly string[]): string {
   let out = text
