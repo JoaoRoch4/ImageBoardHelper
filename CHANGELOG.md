@@ -2,6 +2,12 @@
 
 ## 2.11.0
 
+- **Connect** in the app's settings (OwlView 0.1.133) hands the address over
+  by itself: it opens a page of the app's own, `http://127.x.y.z:port/connect`,
+  where the script now runs too (`@include`), asks, checks that the app
+  answers and keeps the address; `appBridge` goes on at the next page. The
+  question is the browser's own dialog, since the script sends the app the
+  site's login and any app could open such a page
 - `appBridge` takes the app's address, `127.x.y.z:port`, in place of the
   token (2026-12-23): the app (OwlView 0.1.132) draws where its server is and
   shows it in its settings, with no fixed port in either code. The address is

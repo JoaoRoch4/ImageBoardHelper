@@ -4,7 +4,10 @@
 // CLAUDE.md here and there describe the rules around them.
 //
 // - The app draws the server's address, 127.x.y.z:port, and shows it in its
-//   settings; the user types it into the panel. There is no fixed port and
+//   settings; the user types it into the panel, or taps Connect in the app:
+//   it opens GET /connect in the browser, a page at that very address (the
+//   one route without the bearer), where the script runs, reads the address
+//   off the URL and says in #ibh how it went. There is no fixed port and
 //   no other token (until 2026-12-23: 127.0.0.1:8745 and a token).
 // - The address is the secret too: every request carries
 //   `Authorization: Bearer <address>`. Without it, or wrong: 401.

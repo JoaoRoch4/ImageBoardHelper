@@ -13,6 +13,7 @@
 // @match        https://safebooru.org/*
 // @match        https://xbooru.com/*
 // @match        https://gelbooru.com/*
+// @include      /^http:\/\/127\.\d+\.\d+\.\d+:\d+\/connect$/
 // @run-at       document-start
 // @grant        GM_getValue
 // @grant        GM_setValue

@@ -94,11 +94,10 @@ function setAppAddress(value: string) { if (GM_STORE) GM_setValue('appAddress', 
 // One request to the app: { ok, status, json } or { ok: false, stage, error },
 // where stage is 'address' (none, or refused: 401) or 'app' (not answering, or
 // its own error).
-function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest | AppKnownRequest | AppCancelRequest, timeout = APP_TIMEOUT_MS): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
+export function appCall(method: 'GET' | 'POST', route: string, body?: AppDownloadRequest | AppLoginRequest | AppLogRequest | AppPostsRequest | AppKnownRequest | AppCancelRequest, timeout = APP_TIMEOUT_MS, address = appAddress()): Promise<{ ok: boolean, status: number, json: any, stage?: string, error?: string }> {
   return new Promise(resolve => {
     const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
     if (!GM_XHR) { down(); return }
-    const address = appAddress()
     if (!address) { resolve({ ok: false, status: 0, json: null, stage: 'address', error: 'no address' }); return }
     GM_xmlhttpRequest({
       method,

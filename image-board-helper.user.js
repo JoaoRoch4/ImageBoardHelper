@@ -13,6 +13,7 @@
 // @match        https://safebooru.org/*
 // @match        https://xbooru.com/*
 // @match        https://gelbooru.com/*
+// @include      /^http:\/\/127\.\d+\.\d+\.\d+:\d+\/connect$/
 // @run-at       document-start
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -269,6 +270,7 @@
       tPlayerBtn: 'Media Player buttons (▶ play, ⬇ download, ⚡ convert) in the post menu', appDlBtn: '⬇ App', appReduceBtn: '⚡ 1080p',
       bigVideo: 'Past this phone’s hardware decoder: ☰ → ⚡ 1080p converts it in the app',
       tAppLog: 'Send this log to the app', tAppBridge: 'Talk to the app directly (its server)', appAddress: 'App address', appAddressHint: '127.x.y.z:port, from the app’s settings', appOk: 'App connected', appDown: 'App not answering (open it)',
+      connectAsk: 'Connect Image Board Helper to the app at %1?\n\nOnly if you have just tapped Connect in OwlView.', connectNo: 'Not connected. Tap Connect in OwlView again to try once more.', connectDone: 'Connected. Go back to the site: open pages use it after a reload.',
       appBadAddress: 'Wrong address: copy it from the app’s settings', appNoStore: 'Needs Violentmonkey storage', appQueued: 'Downloading in the app',
       appReduceQueued: 'Downloading in the app, to convert', appSaved: 'Saved by the app', appFailed: 'The app’s download failed',
       appConverting: 'Converting in the app', appConverted: 'Converted by the app', appFits: 'Saved: it plays as it is',
@@ -364,6 +366,7 @@
       tPlayerBtn: 'Botões do Media Player (▶ tocar, ⬇ baixar, ⚡ converter) no menu do post', appDlBtn: '⬇ App', appReduceBtn: '⚡ 1080p',
       bigVideo: 'Grande demais para o decodificador do celular: ☰ → ⚡ 1080p converte no app',
       tAppLog: 'Mandar este log ao app', tAppBridge: 'Falar direto com o app (servidor dele)', appAddress: 'Endereço do app', appAddressHint: '127.x.y.z:porta, das configurações do app', appOk: 'App conectado', appDown: 'App sem resposta (abra o app)',
+      connectAsk: 'Conectar o Image Board Helper ao app em %1?\n\nSó se você acabou de tocar em Conectar no OwlView.', connectNo: 'Não conectado. Toque em Conectar no OwlView para tentar de novo.', connectDone: 'Conectado. Volte ao site: as páginas abertas usam depois de recarregar.',
       appBadAddress: 'Endereço errado: copie das configurações do app', appNoStore: 'Precisa do armazenamento do Violentmonkey', appQueued: 'Baixando no app',
       appReduceQueued: 'Baixando no app, para converter', appSaved: 'Salvo pelo app', appFailed: 'O download do app falhou',
       appConverting: 'Convertendo no app', appConverted: 'Convertido pelo app', appFits: 'Salvo: toca como está',
@@ -1162,11 +1165,10 @@
   // One request to the app: { ok, status, json } or { ok: false, stage, error },
   // where stage is 'address' (none, or refused: 401) or 'app' (not answering, or
   // its own error).
-  function appCall(method, route, body, timeout = APP_TIMEOUT_MS) {
+  function appCall(method, route, body, timeout = APP_TIMEOUT_MS, address = appAddress()) {
     return new Promise(resolve => {
       const down = () => resolve({ ok: false, status: 0, json: null, stage: 'app', error: 'not answering' })
       if (!GM_XHR) { down(); return }
-      const address = appAddress()
       if (!address) { resolve({ ok: false, status: 0, json: null, stage: 'address', error: 'no address' }); return }
       GM_xmlhttpRequest({
         method,
@@ -9841,6 +9843,50 @@
     return badge
   }
 
+  // src/post/connect.ts
+  // The app's own page, http://127.x.y.z:port/connect: Connect in the app's
+  // settings opens it, and the script, which runs there too (the header's
+  // @include), takes the server's address off the URL, so nobody types it
+  // (the user, 2026-12-23: "o host pode ser o proprio app"). The page is the
+  // app's (its src/ts/bridge.mts); the script only writes in its #ibh.
+
+  // The last connection each site has seen, in its localStorage: when it was made.
+  const SEEN_KEY = 'IBH_CONNECTED'
+
+  const onConnectPage = () => location.protocol === 'http:' && location.pathname === '/connect' && parseAppAddress(location.host) !== ''
+
+  async function connectPage() {
+    const say = (text) => {
+      const row = document.getElementById('ibh')
+      if (row) row.textContent = text
+    }
+    if (!GM_STORE) { say(t('appNoStore')); return }
+    const address = parseAppAddress(location.host)
+    // Any app on the phone could open such a page, and the script sends the
+    // app the site's login: a new address is asked about, in the browser's own
+    // dialog, which no page can draw over nor tap.
+    const known = GM_getValue('appAddress', '') === address
+    if (!known && !confirm(t('connectAsk').replace('%1', address))) { say(t('connectNo')); return }
+    const r = await appCall('GET', 'v1/status', undefined, undefined, address)
+    if (!r.ok || (r.json).app !== 'QtMediaPlayer') { say(t('appDown')); return }
+    GM_setValue('appAddress', address)
+    GM_setValue('appConnected', Date.now())
+    say(t('connectDone'))
+  }
+
+  // On the sites: a connection made since the last visit switches the app's
+  // server on in the panel, once, so off stays off afterwards.
+  function noteConnection() {
+    // Settings about to come back from their copy (restoreCfg) reload the page.
+    if (!GM_STORE || (!CFG_FOUND && GM_getValue('cfg', null))) return
+    const made = Number(GM_getValue('appConnected', 0)) || 0
+    if (!made || readJSON(SEEN_KEY, 0) === made) return
+    writeJSON(SEEN_KEY, made)
+    if (CFG.appBridge) return
+    setCfg('appBridge', true)
+    info('app server: connected from the app, switched on here')
+  }
+
   // src/page/raw-hold.ts
   // ── Hold an image for its raw file ──
   // The feed shows the sample (as sharp as the screen can show); holding an
@@ -10198,165 +10244,174 @@
   // ═══════════════════════════════════════════════════════════
 
 
-  window.addEventListener('pagehide', flushUrlCache)
-  // The log into the app's (appLog): every line from here on, and the ones before.
-  startAppLog()
-  // Opened now, while the page loads: the first cards are scanned during
-  // that, and their wait (URLIDX_WAIT_MS) would otherwise pay the ~0.1 s
-  // an open costs.
-  if (CFG.urlCache) urlDb()
-  if (tabChannel) {
-    tabChannel.onmessage = ev => {
-      const msg = ev.data || {}
-      if (msg.type === 'free-memory') {
-        freeMemory('tab').then(n => (tabChannel).postMessage({ type: 'freed', n, page: location.pathname }))   // this very channel
-      } else if (msg.type === 'freed') {
-        const { n } = msg
-        info(`another tab (${msg.page}) freed ${n.covers} covers, ${n.gifs} GIFs, ${n.images} upgraded images`)
+  // Everything on a board's page.
+  function start() {
+    noteConnection()   // before the panel, which shows the option it may switch on
+    window.addEventListener('pagehide', flushUrlCache)
+    // The log into the app's (appLog): every line from here on, and the ones before.
+    startAppLog()
+    // Opened now, while the page loads: the first cards are scanned during
+    // that, and their wait (URLIDX_WAIT_MS) would otherwise pay the ~0.1 s
+    // an open costs.
+    if (CFG.urlCache) urlDb()
+    if (tabChannel) {
+      tabChannel.onmessage = ev => {
+        const msg = ev.data || {}
+        if (msg.type === 'free-memory') {
+          freeMemory('tab').then(n => (tabChannel).postMessage({ type: 'freed', n, page: location.pathname }))   // this very channel
+        } else if (msg.type === 'freed') {
+          const { n } = msg
+          info(`another tab (${msg.page}) freed ${n.covers} covers, ${n.gifs} GIFs, ${n.images} upgraded images`)
+        }
       }
+    }
+
+    // A tap anywhere outside the open panel closes it (the ◐ button toggles it itself).
+    window.addEventListener('pointerdown', ev => {
+      if (!panelOpen || !panelHost) return
+      if (ev.composedPath().includes(panelHost)) return
+      togglePanel(false)
+    }, true)
+
+    // One observer on the document finds new thumbnails (autopager, search
+    // results) and keeps the page-level pieces in place.
+    installAdBlock()
+    new MutationObserver(records => {
+      applyAdBlock()   // first: the policy must be in the head before the body's scripts
+      for (const r of records) {
+        for (const node of r.addedNodes) {
+          if (node.nodeType !== 1) continue
+          scanCards(node)
+          scanThumbs(node)
+        }
+        if (CFG.memorySaver && r.removedNodes.length) onNodesRemoved(r.removedNodes)
+      }
+      if (panelHost && !panelHost.isConnected) { setPanelHost(null); setShadow(null) }
+      if (!panelHost) mountPanel()
+      ensureFeedNav()
+      injectPageCSS()
+      applySiteTheme()
+      applyFeed()
+      ensureFavSearch()
+      ensureFavPager()
+      ensureSiteSearch()
+    }).observe(document, { childList: true, subtree: true })
+
+    installMemorySaver()
+    window.addEventListener('click', onCardDlClick, true)   // first: a tap on a card's ⬇ downloads, opens nothing
+    window.addEventListener('click', onHeartClick, true)  // and on its ❤️ neither
+    window.addEventListener('touchstart', onHeartTouchStart, { capture: true, passive: true })
+    window.addEventListener('touchmove', onHeartTouchMove, { capture: true, passive: true })
+    window.addEventListener('touchend', onHeartTouchEnd, true)
+    window.addEventListener('touchcancel', onHeartTouchEnd, true)
+    window.addEventListener('contextmenu', ev => { if (asElement(ev.target)?.closest('.ibh-liked, .ibh-dl')) ev.preventDefault() }, true)
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { loadLikedIds() }, { once: true })
+    else loadLikedIds()
+    window.addEventListener('click', onBulkClick, true)   // before the modal: in mass favorite a tap favorites
+    window.addEventListener('click', onRawClick, true)    // before the modal: the release of a raw hold
+    window.addEventListener('touchstart', onRawTouchStart, { capture: true, passive: true })
+    window.addEventListener('touchmove', onRawTouchMove, { capture: true, passive: true })
+    window.addEventListener('touchend', () => { if (rawHold && !rawHold.fired) cancelRawHold() }, true)
+    window.addEventListener('touchcancel', cancelRawHold, true)
+    window.addEventListener('contextmenu', onRawContextMenu, true)
+    installVideoScrub()   // before the modal: its click guard must run first
+    window.addEventListener('click', onDoubleTapClick, true)   // after the guards, before the modal
+    installVideoModal()
+    logSnapshot()
+    if (CFG.originalThumbs) info('original thumbnails on: visible thumbnails load the full file')
+    if (CFG.nativeFeed) info(`feed on: ${CFG.feedColumns} columns, ${CFG.feedLayout}; site pages show samples`)
+
+    storeReady()   // the first run brings the lists over from the storage bridge
+    restoreCfg()
+
+    const boot = () => {
+      injectPageCSS()
+      mountPanel()
+      ensureFeedNav()
+      scanCards(document)
+      scanThumbs(document)
+      imageBase()
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true })
+    } else {
+      boot()
+    }
+
+    // What __ibh.help() answers. The console functions return text or data
+    // instead of printing it: MobiDevTools' REPL shows what a call returns, but
+    // it never sees the page's console.
+    const CONSOLE_HELP = [
+      `Image Board Helper v${VERSION} · window.__ibh`,
+      '  help()                 this list',
+      '  tail(n, filter)        the last n log lines (20), only those matching filter (a regular expression)',
+      '  log()                  the whole log (250 entries) as objects',
+      '  version, cfg, state    the version, the settings, the live state',
+      '  set(key, value)        changes a setting, as the panel does',
+      '  probe()                tests the candidate URLs of the first video on screen (Test URLs)',
+      '  free()                 frees memory and caches (Free memory & cache)',
+      '  redo()                 starts every thumbnail over (Redo thumbnails)',
+      '  clearHostCache()       resolves the image host again (Clear host)',
+      '  urlCache(), clearUrlCache()   the cache of which address worked',
+      '  await urlIndex()       its IndexedDB side: entries, misses, the cap',
+      '  stored(), moveAgain()  the stored lists; merges the old storage bridge in again',
+      '  gifs()                 inline GIFs: download slots, turn queue, card states, what holds them',
+    ].join('\n')
+
+    // Console access, useful when the panel is turned off. On the page's own
+    // window: with GM grants, this script's window is a wrapper around it.
+    ;(typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__ibh = {
+      help: () => CONSOLE_HELP,
+      // The last n log lines as text; with a filter, only the lines whose
+      // message matches it (a regular expression, case-insensitive).
+      tail: (n = 20, filter = '') => {
+        const re = filter ? new RegExp(filter, 'i') : null
+        return LOG.filter(e => !re || re.test(e.msg)).slice(-Math.max(1, n)).map(logLine).join('\n') || '(no matching lines)'
+      },
+      version: VERSION,
+      cfg: CFG,
+      state: STATE,
+      log: () => LOG,
+      probe: probeVideoUrls,
+      clearHostCache,
+      free: freeMemory,
+      urlCache: () => ({ ...urlStats, entries: Object.keys(loadUrlCache()).length }),
+      urlIndex: urlIndexStats,
+      clearUrlCache,
+      redo: redoThumbs,
+      // Where the inline GIFs stand, for one stuck on its still: the three
+      // download slots and who waits for one, the turn queue, each card's state,
+      // and what makes nextGif() wait.
+      gifs: () => {
+        const cards = {}
+        markedCards('[data-ibh-gif]').forEach(c => {
+          const k = `${c.dataset.ibhGif}${c.dataset.ibhSeen ? ' on screen' : ''}`
+          cards[k] = (cards[k] || 0) + 1
+        })
+        return {
+          slots: `${imagesInflight}/${IMAGE_MAX_INFLIGHT}`, slotWaiters: imageWaiters.length,
+          live: `${gifsLive()}/${Number(CFG.gifMaxLive) || 3}`, queued: gifQueue.size, cards,
+          previewPaused: previewPaused.length, parked: parked.length,
+          holding: [document.hidden && 'hidden tab', modal && modal.open && 'modal', scrub && 'finger on a video', gifRebuild && 'a held GIF rebuilding'].filter(Boolean),
+        }
+      },
+      set: setCfg,
+      // Size of each stored key (JSON characters) and the move-in state.
+      stored: () => (GM_STORE ? Object.fromEntries([...STORE_KEYS.map(k => [k, JSON.stringify(GM_getValue(k, null)).length]), ['movedIn', GM_getValue('movedIn', 0)]]) : null),
+      // Merges the storage bridge's lists in once more (a tab on an old
+      // version wrote to it after the move): the bridge only, never site data.
+      moveAgain: () => {
+        if (!GM_STORE) return
+        GM_setValue('movedIn', 1)
+        setMovedIn(null)
+        storeReady()
+      },
     }
   }
 
-  // A tap anywhere outside the open panel closes it (the ◐ button toggles it itself).
-  window.addEventListener('pointerdown', ev => {
-    if (!panelOpen || !panelHost) return
-    if (ev.composedPath().includes(panelHost)) return
-    togglePanel(false)
-  }, true)
-
-  // One observer on the document finds new thumbnails (autopager, search
-  // results) and keeps the page-level pieces in place.
-  installAdBlock()
-  new MutationObserver(records => {
-    applyAdBlock()   // first: the policy must be in the head before the body's scripts
-    for (const r of records) {
-      for (const node of r.addedNodes) {
-        if (node.nodeType !== 1) continue
-        scanCards(node)
-        scanThumbs(node)
-      }
-      if (CFG.memorySaver && r.removedNodes.length) onNodesRemoved(r.removedNodes)
-    }
-    if (panelHost && !panelHost.isConnected) { setPanelHost(null); setShadow(null) }
-    if (!panelHost) mountPanel()
-    ensureFeedNav()
-    injectPageCSS()
-    applySiteTheme()
-    applyFeed()
-    ensureFavSearch()
-    ensureFavPager()
-    ensureSiteSearch()
-  }).observe(document, { childList: true, subtree: true })
-
-  installMemorySaver()
-  window.addEventListener('click', onCardDlClick, true)   // first: a tap on a card's ⬇ downloads, opens nothing
-  window.addEventListener('click', onHeartClick, true)  // and on its ❤️ neither
-  window.addEventListener('touchstart', onHeartTouchStart, { capture: true, passive: true })
-  window.addEventListener('touchmove', onHeartTouchMove, { capture: true, passive: true })
-  window.addEventListener('touchend', onHeartTouchEnd, true)
-  window.addEventListener('touchcancel', onHeartTouchEnd, true)
-  window.addEventListener('contextmenu', ev => { if (asElement(ev.target)?.closest('.ibh-liked, .ibh-dl')) ev.preventDefault() }, true)
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { loadLikedIds() }, { once: true })
-  else loadLikedIds()
-  window.addEventListener('click', onBulkClick, true)   // before the modal: in mass favorite a tap favorites
-  window.addEventListener('click', onRawClick, true)    // before the modal: the release of a raw hold
-  window.addEventListener('touchstart', onRawTouchStart, { capture: true, passive: true })
-  window.addEventListener('touchmove', onRawTouchMove, { capture: true, passive: true })
-  window.addEventListener('touchend', () => { if (rawHold && !rawHold.fired) cancelRawHold() }, true)
-  window.addEventListener('touchcancel', cancelRawHold, true)
-  window.addEventListener('contextmenu', onRawContextMenu, true)
-  installVideoScrub()   // before the modal: its click guard must run first
-  window.addEventListener('click', onDoubleTapClick, true)   // after the guards, before the modal
-  installVideoModal()
-  logSnapshot()
-  if (CFG.originalThumbs) info('original thumbnails on: visible thumbnails load the full file')
-  if (CFG.nativeFeed) info(`feed on: ${CFG.feedColumns} columns, ${CFG.feedLayout}; site pages show samples`)
-
-  storeReady()   // the first run brings the lists over from the storage bridge
-  restoreCfg()
-
-  const boot = () => {
-    injectPageCSS()
-    mountPanel()
-    ensureFeedNav()
-    scanCards(document)
-    scanThumbs(document)
-    imageBase()
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot, { once: true })
-  } else {
-    boot()
-  }
-
-  // What __ibh.help() answers. The console functions return text or data
-  // instead of printing it: MobiDevTools' REPL shows what a call returns, but
-  // it never sees the page's console.
-  const CONSOLE_HELP = [
-    `Image Board Helper v${VERSION} · window.__ibh`,
-    '  help()                 this list',
-    '  tail(n, filter)        the last n log lines (20), only those matching filter (a regular expression)',
-    '  log()                  the whole log (250 entries) as objects',
-    '  version, cfg, state    the version, the settings, the live state',
-    '  set(key, value)        changes a setting, as the panel does',
-    '  probe()                tests the candidate URLs of the first video on screen (Test URLs)',
-    '  free()                 frees memory and caches (Free memory & cache)',
-    '  redo()                 starts every thumbnail over (Redo thumbnails)',
-    '  clearHostCache()       resolves the image host again (Clear host)',
-    '  urlCache(), clearUrlCache()   the cache of which address worked',
-    '  await urlIndex()       its IndexedDB side: entries, misses, the cap',
-    '  stored(), moveAgain()  the stored lists; merges the old storage bridge in again',
-    '  gifs()                 inline GIFs: download slots, turn queue, card states, what holds them',
-  ].join('\n')
-
-  // Console access, useful when the panel is turned off. On the page's own
-  // window: with GM grants, this script's window is a wrapper around it.
-  ;(typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__ibh = {
-    help: () => CONSOLE_HELP,
-    // The last n log lines as text; with a filter, only the lines whose
-    // message matches it (a regular expression, case-insensitive).
-    tail: (n = 20, filter = '') => {
-      const re = filter ? new RegExp(filter, 'i') : null
-      return LOG.filter(e => !re || re.test(e.msg)).slice(-Math.max(1, n)).map(logLine).join('\n') || '(no matching lines)'
-    },
-    version: VERSION,
-    cfg: CFG,
-    state: STATE,
-    log: () => LOG,
-    probe: probeVideoUrls,
-    clearHostCache,
-    free: freeMemory,
-    urlCache: () => ({ ...urlStats, entries: Object.keys(loadUrlCache()).length }),
-    urlIndex: urlIndexStats,
-    clearUrlCache,
-    redo: redoThumbs,
-    // Where the inline GIFs stand, for one stuck on its still: the three
-    // download slots and who waits for one, the turn queue, each card's state,
-    // and what makes nextGif() wait.
-    gifs: () => {
-      const cards = {}
-      markedCards('[data-ibh-gif]').forEach(c => {
-        const k = `${c.dataset.ibhGif}${c.dataset.ibhSeen ? ' on screen' : ''}`
-        cards[k] = (cards[k] || 0) + 1
-      })
-      return {
-        slots: `${imagesInflight}/${IMAGE_MAX_INFLIGHT}`, slotWaiters: imageWaiters.length,
-        live: `${gifsLive()}/${Number(CFG.gifMaxLive) || 3}`, queued: gifQueue.size, cards,
-        previewPaused: previewPaused.length, parked: parked.length,
-        holding: [document.hidden && 'hidden tab', modal && modal.open && 'modal', scrub && 'finger on a video', gifRebuild && 'a held GIF rebuilding'].filter(Boolean),
-      }
-    },
-    set: setCfg,
-    // Size of each stored key (JSON characters) and the move-in state.
-    stored: () => (GM_STORE ? Object.fromEntries([...STORE_KEYS.map(k => [k, JSON.stringify(GM_getValue(k, null)).length]), ['movedIn', GM_getValue('movedIn', 0)]]) : null),
-    // Merges the storage bridge's lists in once more (a tab on an old
-    // version wrote to it after the move): the bridge only, never site data.
-    moveAgain: () => {
-      if (!GM_STORE) return
-      GM_setValue('movedIn', 1)
-      setMovedIn(null)
-      storeReady()
-    },
-  }
+  // The app's own page has nothing of a board's: only its address to take.
+  if (!onConnectPage()) start()
+  else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { connectPage() }, { once: true })
+  else connectPage()
 })();
