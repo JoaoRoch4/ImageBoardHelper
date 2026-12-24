@@ -13,7 +13,7 @@ Compilar, assinar e instalar o app, cuidar do Termux e do adb, tudo o que vem ab
 
 ## Onde está
 
-- **Repositório:** `JoaoRoch4/qtmobilemedia` (privado), em `~/projects/QtMediaPlayer` no container. App `com.example.qtmediaplayer`, "Media Player". Qt Quick (Qt 6.12), C++ e QML.
+- **Repositório:** `JoaoRoch4/qtmobilemedia` (privado), em `~/projects/QtMediaPlayer` no container. App `com.rocha.owlview`, "OwlView" (o de antes era o `com.example.qtmediaplayer`). Qt Quick (Qt 6.12), C++ e QML.
 - **O contrato com o script:**
   - intent: `ACTION_VIEW` com o extra `com.example.qtmediaplayer.extra.MODE` = `play`, `download` ou `reduce` (no app: `PlayerActivity.EXTRA_MODE`);
   - servidor HTTP do app (`appBridge`): `types/qtmediaplayer.d.ts` aqui, `src/bridgeprotocol.*` e `src/scriptbridge.*` lá (branch `script-bridge`, ainda sem merge em 2026-11-14).

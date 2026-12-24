@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.12.0
+
+- The app buttons open OwlView (`com.rocha.owlview`), no longer the app it
+  replaced (`com.example.qtmediaplayer`): **▶ Media Player**, and **⬇ App** and
+  **⚡ 1080p** when the app's server doesn't answer. They need OwlView
+  0.1.135, which takes the script's links by a type of their own, so Android
+  doesn't ask whether to watch or to download
+
 ## 2.11.0
 
 - **Connect** in the app's settings (OwlView 0.1.133) hands the address over

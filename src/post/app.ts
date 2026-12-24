@@ -13,10 +13,10 @@ import { apiKey } from '../thumbs/marks'
 import { cookieValues, redact } from '../core/redact'
 import { parseAppAddress } from './app-address'
 
-// The app buttons hand the user's own QtMediaPlayer app
-// (com.example.qtmediaplayer) the video's link, as an intent link to the
-// app's filter for http(s) videos (ACTION_VIEW, BROWSABLE: Firefox opens
-// it). The app's extra MODE says what to do with it: play (▶ Media Player:
+// The app buttons hand the user's own OwlView app (com.rocha.owlview; until
+// 2.12.0 the one before it, com.example.qtmediaplayer) the video's link, as
+// an intent link to the app's filter for links of this script (ACTION_VIEW,
+// BROWSABLE: Firefox opens it). The app's extra MODE says what to do with it: play (▶ Media Player:
 // its FFmpeg plays what the hardware decoder can't, on the CPU), download
 // (⬇ App: its yt-dlp, into the phone's Download folder, in the background)
 // or reduce (⚡ 1080p: download, then convert with the app's own
@@ -24,14 +24,13 @@ import { parseAppAddress } from './app-address'
 // plays the link whatever it says. An intent cannot carry the site as
 // Referer, which rule34's fast host (api-cdn) wants, so the app gets the
 // origin host: slower, open to anyone. The title and position ride along.
-const APP = 'com.example.qtmediaplayer'
-// The intent's type: the app takes the pictures it shows by their own
-// (its manifest lists them); anything else goes as a video.
-const INTENT_TYPES: Record<string, string> = { gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif' }
-function intentType(url: URL) {
-  const ext = (url.pathname.split('.').pop() || '').toLowerCase()
-  return INTENT_TYPES[ext] || 'video/*'
-}
+const APP = 'com.rocha.owlview'
+// The extras keep the old app's name: it is their name, not a package.
+const EXTRA = 'com.example.qtmediaplayer.extra'
+// The intent's type, the app's own for this script's links (OWL_LINK_TYPE in
+// its addresses.h): with video/* it has two entries, Watch and Download, and
+// Android would ask which.
+const LINK_TYPE = 'application/vnd.rocha.owlview.link'
 
 export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
   const picture = !modal.image.hidden
@@ -53,7 +52,7 @@ export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
   const ms = picture ? 0 : Math.round((modal.video.currentTime || 0) * 1000)
   if (mode === 'play') modal.video.pause()
   const extras = [
-    `S.${APP}.extra.MODE=${mode}`,
+    `S.${EXTRA}.MODE=${mode}`,
     `S.android.intent.extra.TITLE=${encodeURIComponent(title)}`,
     `l.position=${ms}`,
   ]
@@ -62,13 +61,13 @@ export async function sendToApp(mode: 'play' | 'download' | 'reduce') {
   // gallery-dl for them).
   if (mode !== 'play') {
     extras.push(
-      `S.${APP}.extra.POST_URL=${encodeURIComponent(modal.link.href)}`,
-      `S.${APP}.extra.POST_SITE=${encodeURIComponent(SITE)}`,
-      `S.${APP}.extra.POST_ID=${encodeURIComponent(postId(modal.link))}`,
+      `S.${EXTRA}.POST_URL=${encodeURIComponent(modal.link.href)}`,
+      `S.${EXTRA}.POST_SITE=${encodeURIComponent(SITE)}`,
+      `S.${EXTRA}.POST_ID=${encodeURIComponent(postId(modal.link))}`,
     )
   }
-  info(`external player: post ${postId(modal.link)} sent to QtMediaPlayer to ${mode}${mode === 'play' ? ` at ${mmss(ms / 1000)}` : ''}`)
-  el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=${intentType(u)};package=${APP};${extras.join(';')};end` }).click()
+  info(`external player: post ${postId(modal.link)} sent to OwlView to ${mode}${mode === 'play' ? ` at ${mmss(ms / 1000)}` : ''}`)
+  el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};type=${LINK_TYPE};package=${APP};${extras.join(';')};end` }).click()
 }
 
 // ── The app's server (appBridge) ──
