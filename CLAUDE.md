@@ -297,3 +297,7 @@ O `npm run deploy` (`node tools/phone-mcp.mts deploy --skip-check`, desde 2026-1
 - `HOSTS` só tem o rule34 mapeado. safebooru e xbooru podem ter mirrors próprios; descobrir com **Testar URLs** e preencher.
 - **Voltar com tbib e realbooru** (tirados do `@match` na 1.0.1): as listagens deles não usam `.image-list` — o tbib põe os `span.thumb` em `#post-list .content > div`, o realbooru usa `div.items > div.col.thumb`. Desde a 1.10.0 (gelbooru.com) basta uma linha em `SITE_PROFILES` e outra nos `PROFILES` do `smoke`, e conferir com `node tools/smoke.js '<URL>'`.
 - safebooru e xbooru passam no `npm run smoke`; no aparelho (toque, vídeo, endpoints logados) só o rule34 foi testado de verdade. Favoritar em massa, 🔖 e a busca nos favoritos são só do rule34.
+
+## O MCP hello3d
+
+Uma cena 3D que o Claude controla numa sessão na nuvem e mostra por screenshots (`.mcp.json`, código de terceiros em `vendor/`). O fluxo, e o que fazer quando as ferramentas não aparecem: `scripts/hello3d.md`.
